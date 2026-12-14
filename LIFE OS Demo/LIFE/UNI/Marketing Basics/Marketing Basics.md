@@ -20,7 +20,7 @@ await dv.view(B + "Scripts/uni", {base: B, mode: "course"});
 
 ## ✅ To-dos
 *This course's to-dos (they also show on Home).*
-- [ ] Problem set 4 #uni 📅 2026-12-09
+- [ ] Problem set 4 #uni #home 📅 2026-12-09
 
 ## 🗒 General notes
 *How the course works: grading, exam format, professor, important links, anything else.*
