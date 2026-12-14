@@ -254,7 +254,7 @@ const zz = (() => {
     for (const f of APP.vault.getMarkdownFiles()) {
       if (base && !f.path.startsWith(base)) continue;
       const rel = f.path.slice(base.length);
-      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md") continue;
+      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md" || /\/\d+\. Semester\//.test(rel)) continue; // finished semesters: no ⏳ counts
       const n = openCount(await APP.vault.cachedRead(f));
       if (n) out.set(f.path, n);
     }
@@ -401,7 +401,8 @@ const zz = (() => {
       const tags = (body.match(/(^|\s)#[\w/-]+/g) || []).map(t => t.trim().slice(1).toLowerCase());
       const clean = body.replace(/\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (_, a, b) => b || a).replace(/(^|\s)#[\w/-]+/g, " ")
         .replace(/(📅|✅|⏳|🛫|➕|⏫|🔼|🔽)️?\s*\d{4}-\d{2}-\d{2}/gu, " ").replace(/🔁\s*[^📅✅⏳🛫➕]*/gu, " ").replace(/\s+/g, " ").trim();
-      out.push({ line: i, raw: ln, done: m[1] !== " ", text: clean || body.trim(), due, doneDate, tags, section: head, inTodo });
+      const recur = (/🔁\s*every\s+(\d+\s+)?(day|week|month|year)s?/iu.exec(body) || [])[0] || "";
+      out.push({ line: i, raw: ln, done: m[1] !== " ", text: clean || body.trim(), due, doneDate, tags, section: head, inTodo, recur });
     }
     return out;
   }
@@ -446,6 +447,103 @@ const zz = (() => {
       lines[i] = t; ok = true; return lines.join("\n");
     });
     return ok;
+  }
+  // sets (or clears with "") the 📅 due date of one to-do line
+  async function setTaskDue(path, line, raw, due) {
+    let ok = false;
+    await write(path, text => {
+      const lines = text.split("\n"); const i = lines[line] === raw ? line : lines.indexOf(raw);
+      if (i < 0) return text;
+      let t = lines[i].replace(/\s*📅️?\s*\d{4}-\d{2}-\d{2}/u, "");
+      if (due) { const m = /\s✅/u.exec(t); t = m ? t.slice(0, m.index) + " 📅 " + due + t.slice(m.index) : t.replace(/\s+$/, "") + " 📅 " + due; }
+      lines[i] = t; ok = true; return lines.join("\n");
+    });
+    return ok;
+  }
+  // a note with a "| Summary week | Done | Still open |" table (Part-time Job) keeps a record of what got done
+  function recordDone(text, items) {
+    const tb = tableObjects(text, "Summary week"); if (!tb || !items.length) return text;
+    const map = new Map(tb.rows.filter(r => validYmd(r["summary week"])).map(r => [r["summary week"].trim(), { done: String(r.done || "").split(" · ").map(x => x.trim()).filter(Boolean), open: String(r["still open"] || "").split(" · ").map(x => x.trim()).filter(Boolean) }]));
+    for (const it of items) {
+      const w = ymd(weekStart(toDate(it.date || today()))), name = it.text.replace(/\|/g, "/");
+      const v = map.get(w) || { done: [], open: [] };
+      if (!v.done.includes(name)) v.done.push(name);
+      v.open = v.open.filter(x => x !== name); map.set(w, v);
+    }
+    const rows = [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([w, v]) => [w, v.done.join(" · "), v.open.join(" · ")]);
+    return setTable(text, "Summary week", ["Summary week", "Done", "Still open"], rows);
+  }
+  // "🔁 every 2 days" → the next date, counted from today
+  function nextRecur(recur, from) {
+    const m = /every\s+(\d+\s+)?(day|week|month|year)/i.exec(recur || ""); if (!m) return "";
+    const n = parseInt(m[1]) || 1, d = toDate(from || today());
+    if (/day/i.test(m[2])) d.setDate(d.getDate() + n); else if (/week/i.test(m[2])) d.setDate(d.getDate() + 7 * n);
+    else if (/month/i.test(m[2])) d.setMonth(d.getMonth() + n); else d.setFullYear(d.getFullYear() + n);
+    return ymd(d);
+  }
+  const reschedule = (line, due) => { let t = line.replace(/^(\s*[-*+] )\[[^\]]\]/, "$1[ ]").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/u, "").replace(/\s*📅️?\s*\d{4}-\d{2}-\d{2}/u, ""); return t.replace(/\s+$/, "") + " 📅 " + due; };
+  // ticking a to-do on a board: it is removed from its note (and saved in the weekly summary if the note has one)
+  // ↩️ undo log: every ticked-off to-do is kept here (last 40) so it can be put back
+  function undoLogPath(p) {
+    const bases = APP.vault.getFiles().map(f => f.path).filter(x => x.endsWith("Scripts/home.js")).map(x => x.slice(0, -15)).sort((a, b) => b.length - a.length);
+    const b = bases.find(x => String(p || "").startsWith(x)) ?? bases[0] ?? "";
+    return b + "Scripts/Recently done.md";
+  }
+  async function doneLog(p) {
+    const f = getFile(undoLogPath(p)); if (!f) return [];
+    return (await APP.vault.read(f)).split("\n").map(l => { try { return l.startsWith("{") ? JSON.parse(l) : null; } catch (e) { return null; } }).filter(Boolean);
+  }
+  async function saveDoneLog(p, list) {
+    const lp = undoLogPath(p), body = "Undo log for ticked-off to-dos (used by ↩️ Recently done on the TO DO page). Don't edit.\n" + list.slice(0, 40).map(x => JSON.stringify(x)).join("\n") + "\n";
+    const f = getFile(lp); if (f) await APP.vault.modify(f, body); else await APP.vault.create(lp, body);
+  }
+  async function logDone(entries) {
+    if (!entries.length) return;
+    try { const p = entries[0].path; const list = await doneLog(p); await saveDoneLog(p, [...entries.map(e => ({ ...e, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: new Date().toISOString().slice(0, 16) })), ...list]); } catch (e) { console.warn("done log", e); }
+  }
+  async function undoDone(id, p) {
+    const list = await doneLog(p), e = list.find(x => x.id === id); if (!e) throw new Error("Already undone");
+    await write(e.path, text => {
+      const lines = text.split("\n");
+      if (e.now) { const i = lines.indexOf(e.now); if (i >= 0) { lines[i] = e.raw; return lines.join("\n"); } }
+      if (lines.includes(e.raw)) return text;
+      const at = Math.max(0, Math.min(e.line ?? lines.length, lines.length));
+      lines.splice(at, 0, e.raw); return lines.join("\n");
+    });
+    await saveDoneLog(p, list.filter(x => x.id !== id));
+    return e;
+  }
+  async function completeTask(path, line, raw) {
+    let ok = false; const log = [];
+    await write(path, text => {
+      const lines = text.split("\n"); const i = lines[line] === raw ? line : lines.indexOf(raw);
+      if (i < 0) return text;
+      const t = parseTasks(text).find(x => x.line === i);
+      if (t && t.recur) { const was = lines[i]; lines[i] = reschedule(lines[i], nextRecur(t.recur)); ok = true; log.push({ path, line: i, raw: was, now: lines[i], text: t.text }); return lines.join("\n"); }
+      log.push({ path, line: i, raw: lines[i], text: t ? t.text : lines[i] });
+      lines.splice(i, 1); ok = true;
+      return t ? recordDone(lines.join("\n"), [{ text: t.text, date: today() }]) : lines.join("\n");
+    });
+    await logDone(log);
+    return ok;
+  }
+  // removes to-dos that were ticked inside a note ("- [x]" in a To-dos section)
+  async function purgeDone(path, all) {
+    let n = 0; const log = [];
+    await write(path, text => {
+      const all_ = parseTasks(text), done = all_.filter(t => t.done && (t.inTodo || all));
+      if (!done.length) return text;
+      const lines = text.split("\n"), drop = new Set(); n = done.length;
+      for (const t of done) {
+        // recurring: keep it coming back (unless the Tasks plugin already made the next one)
+        if (t.recur && !all_.some(o => !o.done && o.recur && o.text === t.text)) lines[t.line] = reschedule(lines[t.line], nextRecur(t.recur, t.doneDate || today()));
+        else { drop.add(t.line); log.push({ path, line: t.line - drop.size + 1, raw: lines[t.line].replace(/^(\s*[-*+] )\[[^\]]\]/, "$1[ ]").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/u, ""), text: t.text }); }
+      }
+      const next = lines.filter((_, i) => !drop.has(i)).join("\n");
+      return recordDone(next, done.map(t => ({ text: t.text, date: t.doneDate || today() })));
+    });
+    await logDone(log);
+    return n;
   }
   // adds "- [ ] text #tag 📅 due" to the end of the note's To-dos section (creates the section if missing)
   async function addTask(path, text, due, tag) {
@@ -505,7 +603,7 @@ const zz = (() => {
   function fcState(B) { return !fcPlugin() ? "none" : fcApi(B) ? "on" : "off"; }
   async function fcConnect(B) {
     const pl = fcPlugin(); if (!pl) throw new Error("Install and enable Full Calendar Remastered first.");
-    const tok = await pl.api.requestAccess("zero-z-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
+    const tok = await pl.api.requestAccess("life-os-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
     if (!tok) return false;
     window.__zzFCtok = tok;
     await frontmatter(fix((B || "") + "Calendar.md"), fm => { fm.fullcalendar_token = tok; });
@@ -515,6 +613,64 @@ const zz = (() => {
     const api = fcApi(B); if (!api) return [];
     try { return (api.getCalendarSources() || []).filter(c => FC_REMOTE.includes(c.type)).map(c => ({ id: c.id, name: c.name || c.type, type: c.type, color: c.color })); }
     catch (e) { return []; }
+  }
+  // pull the latest from iCloud (Full Calendar only does this on start-up or when its own view is hovered)
+  function fcRevalidate(force) {
+    const now = Date.now();
+    if (!force && window.__zzFCrv && now - window.__zzFCrv < 90000) return false;
+    window.__zzFCrv = now;
+    try { const cmds = (APP.commands && APP.commands.commands) || {}; const id = Object.keys(cmds).find(k => k.endsWith(":full-calendar-revalidate")); if (id) { APP.commands.executeCommandById(id); return true; } } catch (e) { }
+    return false;
+  }
+  function fcSig(B) {
+    const api = fcApi(B); if (!api) return "";
+    try { return (api.getAllEvents() || []).map(s => s.id + ":" + (s.events || []).map(x => { const e = x.event || {}; return [x.id, e.title, e.date, e.endDate, e.startTime, e.endTime, e.allDay, e.rrule, (e.skipDates || []).length].join("|"); }).join(",")).join(";"); } catch (e) { return ""; }
+  }
+  // keep a view up to date: re-render when Apple events change (checks every 5 s while the view is on screen)
+  function fcWatch(B, el, rerender) {
+    if (!fcApi(B)) return;
+    fcRevalidate();
+    let sig = fcSig(B);
+    if (el.__zzWatch) clearInterval(el.__zzWatch);
+    el.__zzWatch = setInterval(() => {
+      if (!el.isConnected) { clearInterval(el.__zzWatch); return; }
+      const s2 = fcSig(B);
+      if (s2 !== sig) { if (el.querySelector(".zz-evedit") || (document.activeElement && el.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) return; sig = s2; clearInterval(el.__zzWatch); rerender(); }
+    }, 5000);
+  }
+  async function fcDelete(B, id) {
+    const api = fcApi(B); if (!api) throw new Error("Apple Calendar isn't connected");
+    return await api.deleteEvent(id);
+  }
+  // change an Apple event (title, date, time) and optionally move it to another calendar
+  async function fcUpdate(B, id, changes, calendarId, hint) {
+    const api = fcApi(B); if (!api) throw new Error("Apple Calendar isn't connected");
+    const find = h0 => { for (const src of api.getAllEvents() || []) for (const x of src.events || []) { const e = x.event || {}; if (e.title === h0.title && isoDay(e.date) === h0.date && (!h0.calId || src.id === h0.calId)) return { id: x.id, ev: e }; } return null; };
+    let old = null; try { old = api.getEventById(id); } catch (e) { }
+    // ids change every time the calendar refreshes from iCloud → find the event again by title + date
+    if (!old && hint) { const f = find(hint); if (f) { old = f.ev; id = f.id; } }
+    if (!old) throw new Error("Couldn't find the event any more. Press ↻ and try again.");
+    const cur = (api.getAllEvents() || []).find(s => (s.events || []).some(x => x.id === id));
+    const target = calendarId || (cur && cur.id);
+    const single = !old.type || old.type === "single";
+    if (single && target) {
+      // one-off event: iCloud often refuses edits (HTTP 412, stale ETag), so save a fresh copy and remove the old one
+      const ev = { ...old, ...changes }; if (ev.allDay) { delete ev.startTime; delete ev.endTime; }
+      for (const k of ["id", "uid", "etag", "caldavHref", "recurrenceId"]) delete ev[k];
+      const made = await api.createEvent(target, ev);
+      if (made === false) throw new Error("iCloud didn't accept the change. Nothing was changed.");
+      try { await api.deleteEvent(id); } catch (e) { console.warn("zz: old copy not removed", e); }
+      return true;
+    }
+    // repeating event: normal update, after pulling the latest version from iCloud
+    const before = fcSig(B); fcRevalidate(true);
+    for (let k = 0; k < 12; k++) { await new Promise(r => setTimeout(r, 500)); if (k >= 3 && fcSig(B) !== before) break; }
+    const f = find(hint || { title: old.title, date: isoDay(old.date) }) || { id, ev: old };
+    const ev = { ...f.ev, ...changes }; if (ev.allDay) { delete ev.startTime; delete ev.endTime; }
+    const r = await api.updateEvent(f.id, ev);
+    if (r === false) throw new Error("iCloud refused the change to this repeating event. Change it on your phone instead.");
+    if (calendarId && api.moveEvent && cur && cur.id !== calendarId) await api.moveEvent(f.id, calendarId);
+    return true;
   }
   async function fcCreate(B, calendarId, ev) {
     const api = fcApi(B); if (!api) throw new Error("Apple Calendar isn't connected");
@@ -589,11 +745,13 @@ const zz = (() => {
     for (const src of sources) {
       const cal = cals.get(src.id);
       for (const x of src.events || []) {
-        const ev = x.event || {};
+        let ev = x.event || {};
         if (ev.isTask || (ev.completed !== undefined && ev.completed !== null) || ev.display === "none") continue;
+        // iCloud all-day events come with an exclusive end date (a Mon–Fri week ends "Saturday") → make it inclusive
+        if (ev.allDay && isoDay(ev.endDate) && isoDay(ev.endDate) > isoDay(ev.date)) { const e2 = toDate(isoDay(ev.endDate)); e2.setDate(e2.getDate() - 1); ev = { ...ev, endDate: ymd(e2) }; }
         for (const d of occurrences(ev, from, to)) {
           if ((ev.type === "rrule" || ev.type === "recurring") && ev.uid && moved.has(ev.uid + "|" + d)) continue;
-          items.push({ date: d, time: ev.allDay ? "" : timeStr(ev.startTime), icon: "🍎", text: (ev.title || "(no title)") + (ev.location ? " · " + ev.location : ""), link: null, kind: "apple", calendar: cal.name, color: src.color || cal.color });
+          items.push({ date: d, time: ev.allDay ? "" : timeStr(ev.startTime), end: ev.allDay ? "" : timeStr(ev.endTime), icon: "", text: (ev.title || "(no title)") + (ev.location ? " · " + ev.location : ""), title: ev.title || "(no title)", link: null, kind: "apple", calendar: cal.name, color: src.color || cal.color, calId: src.id, allDay: !!ev.allDay, endDate: isoDay(ev.endDate) || "", id: x.id, recurring: ev.type === "rrule" || ev.type === "recurring", editable: src.editable !== false });
         }
       }
     }
@@ -640,7 +798,7 @@ const zz = (() => {
       if (!examInTable && c.exam_date && toDate(c.exam_date)) add(ymd(toDate(c.exam_date)), { icon: "📝", text: "Exam: " + name, link: c.file.path, kind: "exam", done: c.status === "passed" });
     }
     // content
-    for (const v of dv.pages(`"${B}Social Media/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
+    for (const v of dv.pages(`"${B}Social Media/YouTube/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
     // monthly payments
     if (!opts.noPayments) {
       const tb = tableObjects(await read(fix(B + "Money/Monthly Payments.md")), "Name");
@@ -659,18 +817,39 @@ const zz = (() => {
     if (wt) for (const r of wt.rows) if (validYmd(r.date) && !seen.has(r.date + r.session)) { seen.add(r.date + r.session); add(r.date.trim(), { icon: "🏋️", text: r.session || "Workout", link: fix(B + "Body/Workouts.md"), kind: "workout", done: true }); }
     const gt = tableObjects(await read(fix(B + "Body/Golf.md")), ["Date", "Course"]);
     if (gt) for (const r of gt.rows) if (validYmd(r.date)) add(r.date.trim(), { icon: "⛳", text: `Golf ${r.score || ""}${r.course ? " · " + r.course : ""}`, link: fix(B + "Body/Golf.md"), kind: "golf", done: true });
-    const ft = tableObjects(await read(fix(B + "Business/Part-time Job.md")), ["Date", "Start"]);
-    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Business/Part-time Job.md"), kind: "shift" });
+    const ft = tableObjects(await read(fix(B + "Work & Business/Part-time Job.md")), ["Date", "Start"]);
+    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Work & Business/Part-time Job.md"), kind: "shift" });
     // Apple Calendar (Full Calendar Remastered, if connected)
     if (!opts.noApple) { try { for (const it of fcItems(B, from, to)) if (it.date >= from && it.date <= to) items.push(it); } catch (e) { console.warn("LIFE OS Apple Calendar:", e); } }
     // deadlines
-    const biz = dv.page(fix(B + "Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Business/Business.md"), kind: "deadline" });
+    const biz = dv.page(fix(B + "Work & Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Work & Business/Business.md"), kind: "deadline" });
     const golf = dv.page(fix(B + "Body/Golf")); if (golf && golf.deadline) add(ymd(toDate(golf.deadline)), { icon: "⛳", text: "Handicap < 10 deadline", link: fix(B + "Body/Golf.md"), kind: "deadline" });
     for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) for (const [d, n] of Object.entries(holidaysAT(y))) add(d, { icon: "🇦🇹", text: n, kind: "holiday" });
+    // Apple Calendar connected → the calendar shows only Apple events (+ holidays)
+    // exams turn red: Apple events named/located as an exam, or a uni event on a course's exam day
+    {
+      const vaultExams = items.filter(it => it.kind === "exam" && !it.done);
+      const words = t => String(t || "").toLowerCase().replace(/^exam:\s*/, "").split(/\s*·\s*/)[0];
+      const shorts = new Map();
+      for (const c of dv.pages("#course").where(p => p.file && p.file.path.startsWith(B))) { for (const n of [c.short, c.title, c.file.name]) if (n) shorts.set(String(n).toLowerCase(), c.title || c.file.name); }
+      for (const it of items) {
+        if (it.kind !== "apple") continue;
+        if (/prüfungswoch|pruefungswoch|exam week/i.test(it.calendar + " " + it.text)) { it.color = "#14B8A6"; it.icon = "📚"; it.examWeek = true; continue; }
+        const txt = String(it.text || "").toLowerCase();
+        const byName = !/\bstudy\b|lernen|prep|vorbereit/i.test(txt) && /prüfung|pruefung|exam|klausur|midterm|final\b|\btest\b/i.test(txt);
+        const byDate = vaultExams.some(ex => ex.date === it.date && [...shorts.keys()].some(k => words(ex.text).includes(k) && (txt.includes(k) || txt.includes(String(shorts.get(k)).toLowerCase()))));
+        if (byName || byDate) { it.exam = true; it.color = "#d24343"; it.icon = "📝"; it.matchedExam = true; }
+      }
+      for (const ex of vaultExams) if (items.some(it => it.kind === "apple" && it.exam && it.date === ex.date)) ex.covered = true;
+      // same exam week in two calendars → show it once
+      for (const it of items) if (it.examWeek && /prüfungswoch|pruefungswoch/i.test(it.calendar) && items.some(o => o !== it && o.examWeek && o.date === it.date && !/prüfungswoch|pruefungswoch/i.test(o.calendar))) it.dup = true;
+      for (let i = items.length - 1; i >= 0; i--) if (items[i].dup) items.splice(i, 1);
+    }
+    if (!opts.allSources) { let on = false; try { on = !!(fcApi(B) && fcCalendars(B).length); } catch (e) { } if (on) { const keep = items.filter(it => it.kind === "apple" || it.kind === "holiday" || (it.kind === "exam" && !it.covered)); items.length = 0; items.push(...keep); } }
     const order = { holiday: 0, exam: 1, event: 2, apple: 2, class: 3, shift: 4, deadline: 5, content: 6, task: 7, payment: 8, workout: 9, golf: 10 };
     return items.sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99") || order[a.kind] - order[b.kind]);
   }
-  return { APP, pad, ymd, today, parseYmd, validYmd, toDate, daysBetween, daysUntil, monthKey, addMonths, monthName, weekStart, num, n0, round2, eur, eur0, fmt, plain, getFile, read, write, frontmatter, ensureFolder, createFile, safeName, link, tableObjects, readTable, setTable, writeTable, trash, openCount, computeOpen, sidebar, splitRow, findTable, makeRow, appendRow, deleteRow, h, root, bar, stat, flash, msgEl, say, confirmBtn, errorBox, lineChart, barChart, donut, PALETTE, collect, timeStr, easter, holidaysAT, parseTasks, toggleTask, moveTask, setTaskTag, addTask, ensureTable, fcPlugin, fcApi, fcState, fcConnect, fcCalendars, fcCreate, occurrences, isoDay, TODO_HEAD, fix };
+  return { APP, pad, ymd, today, parseYmd, validYmd, toDate, daysBetween, daysUntil, monthKey, addMonths, monthName, weekStart, num, n0, round2, eur, eur0, fmt, plain, getFile, read, write, frontmatter, ensureFolder, createFile, safeName, link, tableObjects, readTable, setTable, writeTable, trash, openCount, computeOpen, sidebar, splitRow, findTable, makeRow, appendRow, deleteRow, h, root, bar, stat, flash, msgEl, say, confirmBtn, errorBox, lineChart, barChart, donut, PALETTE, collect, timeStr, easter, holidaysAT, parseTasks, toggleTask, moveTask, setTaskTag, setTaskDue, completeTask, purgeDone, doneLog, undoDone, recordDone, addTask, ensureTable, fcPlugin, fcApi, fcState, fcConnect, fcCalendars, fcCreate, fcDelete, fcUpdate, fcRevalidate, fcWatch, occurrences, isoDay, TODO_HEAD, fix };
 })();
 // ===== end shared helpers =====
 
@@ -703,68 +882,190 @@ const CSS = `
 if (!document.getElementById("zz-cal-style")) document.head.append(h("style", { id: "zz-cal-style" }, CSS));
 
 async function collect(from, to, opts = {}) { return zz.collect(B, from, to, opts); }
-const itemEl = (it, cls = "zz-ag-item") => h("div", { class: cls + (it.done ? " done" : ""), style: it.kind === "apple" && it.color ? `border-left:3px solid ${it.color};padding-left:6px` : "" }, h("span", { class: "t" }, it.time || ""), h("span", {}, it.icon + " ", it.link ? zz.link(it.text, it.link) : it.text, it.calendar ? h("span", { class: "zz-muted" }, " · " + it.calendar) : null));
+const itemEl = (it, cls = "zz-ag-item") => h("div", { class: cls + (it.done ? " done" : ""), style: it.kind === "apple" && it.color ? `border-left:3px solid ${it.color};padding-left:6px` : "" }, h("span", { class: "t" }, it.time || ""), h("span", {}, it.icon ? it.icon + " " : "", it.link ? zz.link(it.text, it.link) : it.text, it.calendar ? h("span", { class: "zz-muted" }, " · " + it.calendar) : null));
 const dayTitle = s => zz.toDate(s).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+// ---------- MOVE OLD VAULT EVENTS INTO APPLE CALENDAR (runs once they exist) ----------
+function pickCal(cals, title) {
+  const by = re => cals.find(c => re.test(c.name || ""));
+  const t = String(title || "");
+  return (/prüfungswoche|pruefungswoche|exam week/i.test(t) && (by(/partner/i) || by(/^home$/i))) || (/study|exam|uni|lecture|course|ccbe|prüfung/i.test(t) && (by(/^uni/i))) || (/partner|date night/i.test(t) && by(/partner/i)) || (/work|shift|\bjob\b/i.test(t) && by(/work/i)) || by(/^home$/i) || cals[0];
+}
+async function migrateVault() {
+  if (window.__zzMigrating || zz.fcState(B) !== "on") return null;
+  const cals = zz.fcCalendars(B).filter(c => c.type === "caldav" || c.type === "google" || c.type === "outlook"); if (!cals.length) return null;
+  const files = zz.APP.vault.getMarkdownFiles().filter(f => f.path.startsWith(EVENTS + "/"));
+  if (!files.length) return null;
+  window.__zzMigrating = true; const done = [], failed = [];
+  try {
+    for (const f of files) {
+      const p = dv.page(f.path); if (!p || !p.date || !zz.toDate(p.date)) continue;
+      if (p.apple_copied) { await zz.trash(f.path); continue; }
+      const title = p.title || f.path.split("/").pop().replace(/\.md$/, "").replace(/^\d{4}-\d{2}-\d{2}\s*/, "");
+      const date = zz.ymd(zz.toDate(p.date)), end = p.endDate && zz.toDate(p.endDate) ? zz.ymd(zz.toDate(p.endDate)) : null;
+      const ev = { title, type: "single", date, endDate: end && end !== date ? end : null, completed: null, allDay: p.allDay === true };
+      if (!ev.allDay) { ev.startTime = zz.timeStr(p.startTime) || "09:00"; ev.endTime = zz.timeStr(p.endTime) || ev.startTime; }
+      const cal = pickCal(cals, title);
+      // all-day multi-day: iCloud wants the day AFTER the last day as end
+      if (ev.allDay && ev.endDate) { const x = zz.toDate(ev.endDate); x.setDate(x.getDate() + 1); ev.endDate = zz.ymd(x); }
+      // replace an older copy with the same name + start date (so re-adding fixes mistakes instead of duplicating)
+      try { const api = zz.fcApi(B); for (const src of api.getAllEvents() || []) for (const x of src.events || []) { const e = x.event || {}; if (e.title === title && zz.isoDay(e.date) === date && src.editable !== false) await zz.fcDelete(B, x.id); } } catch (e) { }
+      try {
+        const ok = await zz.fcCreate(B, cal.id, ev);
+        if (ok === false) throw new Error(`calendar "${cal.name}" is read-only`);
+        try { await zz.frontmatter(f.path, fm => { fm.apple_copied = true; }); } catch (e) { }
+        await zz.trash(f.path); done.push(`${title} → ${cal.name}`);
+      } catch (e) { failed.push(`${title}: ${e.message}`); }
+    }
+  } finally { window.__zzMigrating = false; }
+  return { done, failed };
+}
 
 // ---------- APPLE CALENDAR STATUS ----------
 function appleBar(rerender) {
   const st = zz.fcState(B), MK = "apple:" + B, msg = zz.msgEl(MK);
   if (st === "on") {
     const cals = zz.fcCalendars(B);
-    return h("div", { class: "zz-row zz-muted" }, cals.length ? `🍎 Apple Calendar connected: ${cals.map(c => c.name).join(", ")}` : "🍎 Connected, but no iCloud calendar is added in Full Calendar yet (Settings → Full Calendar → add calendar → iCloud).",
-      h("button", { class: "zz-btn", title: "Reload Apple events", onclick: () => rerender() }, "↻"));
+    return h("div", { class: "zz-row zz-muted" }, cals.length ? `Apple Calendar connected: ${cals.map(c => c.name).join(", ")}` : "Connected, but no iCloud calendar is added in Full Calendar yet (Settings → Full Calendar → add calendar → iCloud).",
+      h("button", { class: "zz-btn", title: "Pull the latest from iCloud", onclick: () => { zz.fcRevalidate(true); setTimeout(rerender, 4000); } }, "↻"));
   }
   if (st === "off") return h("div", { class: "zz-row" },
-    h("button", { class: "zz-btn mod-cta", onclick: async () => { try { if (await zz.fcConnect(B)) { zz.say(msg, MK, "✅ Connected"); setTimeout(rerender, 400); } else zz.flash(msg, "Not allowed. Click again and press Allow.", false); } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); } } }, "🍎 Show my Apple Calendar here"),
+    h("button", { class: "zz-btn mod-cta", onclick: async () => { try { if (await zz.fcConnect(B)) { zz.say(msg, MK, "✅ Connected"); setTimeout(rerender, 400); } else zz.flash(msg, "Not allowed. Click again and press Allow.", false); } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); } } }, "Show my Apple Calendar here"),
     h("span", { class: "zz-muted" }, "Full Calendar is installed: click once, keep all boxes ticked and press Allow."), msg);
-  return h("div", { class: "zz-row zz-muted" }, "🍎 Apple Calendar isn't connected yet. The steps are further down this page.");
+  return h("div", { class: "zz-row zz-muted" }, "Apple Calendar isn't connected yet. The steps are further down this page.");
 }
 
-// ---------- MONTH GRID ----------
-async function monthView(r, mk) {
-  const [y, m] = mk.split("-").map(Number);
-  const first = new Date(y, m - 1, 1), gridStart = zz.weekStart(first);
-  const gridEnd = new Date(gridStart); gridEnd.setDate(gridEnd.getDate() + 41);
-  const items = await collect(zz.ymd(gridStart), zz.ymd(gridEnd), { noTasks: input.noTasks });
-  const byDay = new Map(); items.forEach(it => { if (!byDay.has(it.date)) byDay.set(it.date, []); byDay.get(it.date).push(it); });
+// ---------- MONTH / WEEK / DAY (switchable) ----------
+const VSTORE = { get: k => { try { return localStorage.getItem(k); } catch (e) { return window["__" + k] || null; } }, set: (k, v) => { window["__" + k] = v; try { localStorage.setItem(k, v); } catch (e) { } } };
+const addDays = (s, n) => { const d = zz.toDate(s); d.setDate(d.getDate() + n); return zz.ymd(d); };
+const tint = (c, it) => { if (it && it.kind === "exam") c = "#d24343"; return c ? `background:color-mix(in srgb, ${c} 22%, transparent);border-left:3px solid ${c};` + (it && (it.exam || it.kind === "exam") ? "font-weight:600;" : "") : ""; };
+const delBtn = (it, rerender) => it.kind === "apple" && it.id && it.editable !== false ? zz.confirmBtn("🗑", async () => {
+  try { await zz.fcDelete(B, it.id); setTimeout(rerender, 600); } catch (e) { new Notice("⚠️ " + e.message); }
+}, "zz-x") : null;
+// ✏️ edit form for an Apple event
+const editBtn = (it, rerender) => {
+  if (!(it.kind === "apple" && it.id && it.editable !== false)) return null;
+  return h("button", { class: "zz-x", title: it.recurring ? "Edit (changes the whole series)" : "Edit", onclick: e => {
+    const host = e.target.closest(".zz-evwrap"); if (!host) return;
+    const old = host.querySelector(".zz-evedit"); if (old) { old.remove(); return; }
+    const t = h("input", { type: "text", value: it.title || it.text, style: "width:200px" });
+    const d = h("input", { type: "date", value: it.date });
+    const until = h("input", { type: "date", value: it.endDate && it.endDate !== it.date ? it.endDate : "", title: "Last day (leave empty for one day)" });
+    const ad = h("input", { type: "checkbox" }); ad.checked = !it.time;
+    const s1 = h("input", { type: "time", value: it.time || "10:00" }), s2 = h("input", { type: "time", value: it.end || it.time || "11:00" });
+    const sync = () => { s1.disabled = s2.disabled = ad.checked; }; ad.addEventListener("change", sync); sync();
+    const cals = zz.fcCalendars(B);
+    const cs = h("select", {}, cals.map(c => h("option", { value: c.id, selected: c.id === it.calId }, c.name)));
+    const msg = h("span", { class: "zz-muted" });
+    const save = async () => {
+      if (!t.value.trim()) return msg.textContent = "Give it a name";
+      if (!zz.validYmd(d.value)) return msg.textContent = "Pick a date";
+      if (!ad.checked && s2.value && s2.value <= s1.value) return msg.textContent = "End must be after start";
+      const ch = { title: t.value.trim(), allDay: ad.checked };
+      if (!it.recurring) {
+        ch.date = d.value;
+        if (until.value && !zz.validYmd(until.value)) return msg.textContent = "Invalid end date";
+        if (until.value && until.value < d.value) return msg.textContent = "Last day must be on or after the first day";
+        if (until.value && until.value > d.value) { const x = zz.toDate(until.value); if (ad.checked) x.setDate(x.getDate() + 1); ch.endDate = zz.ymd(x); } // iCloud: all-day end = day after
+        else ch.endDate = null;
+      }
+      if (!ad.checked) { ch.startTime = s1.value; ch.endTime = s2.value || s1.value; }
+      msg.textContent = "Saving…";
+      try { await zz.fcUpdate(B, it.id, ch, cs.value, { title: it.title || it.text, date: it.date, calId: it.calId }); msg.textContent = "✅ Saved"; setTimeout(rerender, 700); } catch (err) { console.error("zz calendar edit", err); msg.textContent = "⚠️ " + (err && (err.message || err.toString()) || "Saving failed"); }
+    };
+    host.append(h("div", { class: "zz-evedit zz-row", style: "margin:4px 0 8px 0;padding:6px;border:1px dashed var(--background-modifier-border);border-radius:6px" },
+      t, it.recurring ? h("span", { class: "zz-muted" }, "🔁 series") : h("span", { class: "zz-row", style: "margin:0;gap:4px" }, d, "until", until), h("label", {}, ad, " all day"), s1, "–", s2, cs,
+      h("button", { class: "zz-btn mod-cta", onclick: save }, "Save"), h("button", { class: "zz-btn", onclick: () => host.querySelector(".zz-evedit").remove() }, "Cancel"), msg));
+    t.focus();
+  } }, "✏️");
+};
+// one event row with its calendar colour + delete
+const evRow = (it, rerender) => h("div", { class: "zz-evwrap" }, h("div", { class: "zz-ag-item" + (it.done ? " done" : ""), style: tint(it.color, it) + "border-radius:4px;padding:3px 6px;margin:2px 0;align-items:center" },
+  h("span", { class: "t" }, it.time ? it.time + (it.end && it.end !== it.time ? "–" + it.end : "") : "all day"),
+  h("span", { style: "flex:1" }, it.icon ? it.icon + " " : "", it.link ? zz.link(it.text, it.link) : it.text, it.calendar ? h("span", { class: "zz-muted" }, " · " + it.calendar) : null, it.recurring ? h("span", { class: "zz-muted", title: "Repeats" }, " 🔁") : null),
+  editBtn(it, rerender), delBtn(it, rerender)));
+
+async function calView(r, view, anchor) {
   const today = zz.today();
-  let selected = mk === today.slice(0, 7) ? today : zz.ymd(first);
+  const go = (v, a) => { VSTORE.set("zz-cal-view", v); window.__zzCalAnchor = a; render(); };
+  let from, to, title;
+  if (view === "month") { const first = anchor.slice(0, 7) + "-01"; from = zz.ymd(zz.weekStart(zz.toDate(first))); to = addDays(from, 41); title = zz.monthName(anchor.slice(0, 7)); }
+  else if (view === "week") { from = zz.ymd(zz.weekStart(zz.toDate(anchor))); to = addDays(from, 6); title = `${zz.toDate(from).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${zz.toDate(to).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`; }
+  else { from = to = anchor; title = dayTitle(anchor); }
+  const items = await collect(from, to, { noTasks: input.noTasks });
+  const byDay = new Map(); items.forEach(it => { if (!byDay.has(it.date)) byDay.set(it.date, []); byDay.get(it.date).push(it); });
+  const step = view === "month" ? d => { const [y, m] = anchor.split("-").map(Number); const x = new Date(y, m - 1 + d, 1); return zz.ymd(x); } : view === "week" ? d => addDays(anchor, 7 * d) : d => addDays(anchor, d);
+  const rerender = () => render();
   const card = h("div", { class: "zz-card" });
-  const detail = h("div", { class: "zz-day" });
-  const showDay = d => {
-    selected = d; detail.innerHTML = "";
-    card.querySelectorAll("td.sel").forEach(x => x.classList.remove("sel"));
-    const td = card.querySelector(`td[data-d="${d}"]`); if (td) td.classList.add("sel");
-    const list = byDay.get(d) || [];
-    detail.append(h("h4", {}, dayTitle(d)), h("div", {}, list.length ? list.map(it => itemEl(it)) : h("div", { class: "zz-muted" }, "Nothing on this day.")),
-      h("div", { class: "zz-row" }, h("button", { class: "zz-btn", onclick: () => { const f = r.querySelector(".zz-addev input[type=date]"); if (f) { f.value = d; f.dispatchEvent(new Event("change")); f.scrollIntoView({ block: "center" }); } } }, "＋ Event on this day")));
-  };
-  const nav = h("div", { class: "zz-row" },
-    h("button", { class: "zz-btn", onclick: () => render(zz.addMonths(mk, -1)) }, "←"),
-    h("strong", { style: "min-width:150px;text-align:center" }, zz.monthName(mk)),
-    h("button", { class: "zz-btn", onclick: () => render(zz.addMonths(mk, 1)) }, "→"),
-    mk !== today.slice(0, 7) ? h("button", { class: "zz-btn", onclick: () => render(today.slice(0, 7)) }, "Today") : null);
-  const tbl = h("table", { class: "zz-cal" }, h("tr", {}, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(x => h("th", {}, x))));
-  const d = new Date(gridStart);
-  for (let w = 0; w < 6; w++) {
-    if (w === 5 && d.getMonth() !== m - 1) break;
-    const tr = h("tr");
-    for (let i = 0; i < 7; i++) {
-      const s = zz.ymd(d), list = byDay.get(s) || [];
-      const cls = [d.getMonth() !== m - 1 ? "other" : "", s === today ? "today" : "", list.some(x => x.kind === "holiday") ? "hol" : ""].join(" ");
-      const shown = list.slice(0, 3);
-      const td = h("td", { class: cls, "data-d": s, onclick: () => showDay(s) }, h("div", { class: "zz-dn" }, d.getDate(), list.length ? h("span", { class: "zz-dot" }, " •") : null),
-        shown.map(it => h("div", { class: "zz-ci" + (it.done ? " done" : ""), title: `${it.time ? it.time + " " : ""}${it.text}` }, `${it.icon} ${it.time ? it.time + " " : ""}${it.text}`)),
-        list.length > 3 ? h("div", { class: "zz-ci zz-muted" }, `+${list.length - 3} more`) : null);
-      tr.append(td); d.setDate(d.getDate() + 1);
+  const vbtn = (v, label) => h("button", { class: "zz-fbtn" + (view === v ? " on" : ""), onclick: () => go(v, anchor) }, label);
+  const ab = appleBar(rerender);
+  card.append(...(ab ? [ab] : []), h("div", { class: "zz-row", style: "justify-content:space-between" },
+    h("div", { class: "zz-row", style: "margin:0" },
+      h("button", { class: "zz-btn", onclick: () => go(view, step(-1)) }, "←"),
+      h("strong", { style: "min-width:150px;text-align:center" }, title),
+      h("button", { class: "zz-btn", onclick: () => go(view, step(1)) }, "→"),
+      h("button", { class: "zz-btn", onclick: () => go(view, today) }, "Today")),
+    h("div", { class: "zz-row", style: "margin:0" }, vbtn("month", "Month"), vbtn("week", "Week"), vbtn("day", "Day"))));
+  const addOn = d => h("button", { class: "zz-btn", onclick: () => { const f = r.querySelector(".zz-addev input[type=date]"); if (f) { f.value = d; f.dispatchEvent(new Event("change")); f.scrollIntoView({ block: "center" }); } } }, "＋ Event on this day");
+
+  if (view === "month") {
+    const detail = h("div", { class: "zz-day" });
+    let selected = anchor.slice(0, 7) === today.slice(0, 7) ? today : anchor.slice(0, 7) + "-01";
+    const showDay = d => {
+      selected = d; detail.innerHTML = "";
+      card.querySelectorAll("td.sel").forEach(x => x.classList.remove("sel"));
+      const td = card.querySelector(`td[data-d="${d}"]`); if (td) td.classList.add("sel");
+      const list = byDay.get(d) || [];
+      detail.append(h("h4", {}, dayTitle(d), " ", h("button", { class: "zz-x", title: "Open this day", onclick: () => go("day", d) }, "↗")),
+        h("div", {}, list.length ? list.map(it => evRow(it, rerender)) : h("div", { class: "zz-muted" }, "Nothing on this day.")), h("div", { class: "zz-row" }, addOn(d)));
+    };
+    const m = Number(anchor.slice(5, 7));
+    const tbl = h("table", { class: "zz-cal" }, h("tr", {}, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(x => h("th", {}, x))));
+    let d = from;
+    for (let w = 0; w < 6; w++) {
+      if (w === 5 && Number(d.slice(5, 7)) !== m) break;
+      const tr = h("tr");
+      for (let i = 0; i < 7; i++) {
+        const s = d, list = byDay.get(s) || [], other = Number(s.slice(5, 7)) !== m;
+        const cls = [other ? "other" : "", s === today ? "today" : "", list.some(x => x.kind === "holiday") ? "hol" : ""].join(" ");
+        const td = h("td", { class: cls, "data-d": s, onclick: () => showDay(s), ondblclick: () => go("day", s) },
+          h("div", { class: "zz-dn" }, Number(s.slice(8)), list.length ? h("span", { class: "zz-dot" }, " ", ...list.slice(0, 4).map(it => h("span", { style: `color:${it.color || "var(--interactive-accent)"}` }, "•"))) : null),
+          list.slice(0, 3).map(it => h("div", { class: "zz-ci" + (it.done ? " done" : ""), title: `${it.time ? it.time + " " : ""}${it.text}`, style: tint(it.color, it) + "border-radius:3px;padding:0 3px;margin:1px 0" }, `${it.icon ? it.icon + " " : ""}${it.time ? it.time + " " : ""}${it.text}`)),
+          list.length > 3 ? h("div", { class: "zz-ci zz-muted" }, `+${list.length - 3} more`) : null);
+        tr.append(td); d = addDays(d, 1);
+      }
+      tbl.append(tr);
     }
-    tbl.append(tr);
+    card.append(h("div", { style: "overflow-x:auto" }, tbl), detail, h("div", { class: "zz-muted" }, "Click a day for details, double-click to open it. ✏️ edits, 🗑 deletes (click twice)."));
+    r.append(card); showDay(selected); return;
   }
-  const ab = appleBar(() => render(mk));
-  card.append(...(ab ? [ab] : []), nav, h("div", { style: "overflow-x:auto" }, tbl), detail,
-    h("div", { class: "zz-muted" }, (zz.fcState(B) === "on" ? "🍎 Apple Calendar · " : "") + "📌 event · 🎓 class · 📝 exam · 🕹 shift · ☑️ task · 🎬 content · 🔁 payment · 🏋️ workout · ⛳ golf · 💼 deadline · 🇦🇹 holiday. Click a day for details."));
+  if (view === "week") {
+    const grid = h("div", { style: "display:grid;grid-template-columns:repeat(7,minmax(110px,1fr));gap:6px;overflow-x:auto" });
+    for (let i = 0; i < 7; i++) {
+      const s = addDays(from, i), list = byDay.get(s) || [];
+      const col = h("div", { style: `border:1px solid var(--background-modifier-border);border-radius:6px;padding:4px;min-height:120px;${s === today ? "outline:2px solid var(--interactive-accent);" : ""}` },
+        h("div", { style: "font-weight:700;font-size:.85em;cursor:pointer" + (list.some(x => x.kind === "holiday") ? ";color:var(--color-red,#d24343)" : ""), onclick: () => go("day", s) }, zz.toDate(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })),
+        list.map(it => h("div", { class: "zz-evwrap", style: tint(it.color, it) + "border-radius:3px;padding:2px 4px;margin:2px 0;font-size:.78em" },
+          h("div", { class: "zz-muted" }, it.time ? it.time + (it.end && it.end !== it.time ? "–" + it.end : "") : "all day"),
+          h("div", { style: "display:flex;gap:2px;align-items:start" }, h("span", { style: "flex:1" }, (it.icon ? it.icon + " " : "") + it.text), editBtn(it, rerender), delBtn(it, rerender)))));
+      grid.append(col);
+    }
+    card.append(grid, h("div", { class: "zz-muted" }, "Click a day name to open it. ✏️ edits, 🗑 deletes (click twice)."));
+    r.append(card); return;
+  }
+  // day
+  const list = byDay.get(anchor) || [];
+  const allDay = list.filter(x => !x.time), timed = list.filter(x => x.time);
+  if (allDay.length) card.append(h("div", { class: "zz-sub" }, "All day"), ...allDay.map(it => evRow(it, rerender)));
+  const hours = h("div", {});
+  const startH = Math.min(7, ...timed.map(x => +x.time.slice(0, 2))), endH = Math.max(22, ...timed.map(x => +x.time.slice(0, 2) + 1));
+  for (let hr = startH; hr <= endH; hr++) {
+    const at = timed.filter(x => +x.time.slice(0, 2) === hr);
+    hours.append(h("div", { style: "display:flex;gap:8px;border-top:1px solid var(--background-modifier-border);min-height:30px;padding:2px 0" },
+      h("div", { class: "zz-muted", style: "width:42px;font-size:.8em" }, `${zz.pad(hr)}:00`), h("div", { style: "flex:1" }, at.map(it => evRow(it, rerender)))));
+  }
+  card.append(hours, h("div", { class: "zz-row" }, addOn(anchor)));
   r.append(card);
-  showDay(selected);
 }
 
 // ---------- AGENDA ----------
@@ -814,7 +1115,10 @@ function addEvent(r) {
   const endDate = h("input", { type: "date" });
   const note = h("input", { type: "text", placeholder: "Notes (optional)", style: "width:200px" });
   const cals = zz.fcState(B) === "on" ? zz.fcCalendars(B).filter(c => c.type === "caldav" || c.type === "google" || c.type === "outlook") : [];
-  const where = h("select", { title: "Save to" }, h("option", { value: "" }, "📒 Vault calendar"), cals.map(c => h("option", { value: c.id }, "🍎 " + c.name)));
+  const home = cals.find(c => /^home$/i.test(c.name || "")) || cals[0];
+  const where = h("select", { title: "Save to" }, cals.map(c => h("option", { value: c.id, selected: c === home }, c.name)), cals.length ? null : h("option", { value: "", selected: true }, "📒 Vault calendar"));
+  title.addEventListener("input", () => { if (cals.length && !where.dataset.touched) { const c = pickCal(cals, title.value); if (c) where.value = c.id; } });
+  where.addEventListener("change", () => { where.dataset.touched = "1"; });
   allDay.addEventListener("change", () => { start.disabled = endT.disabled = allDay.checked; });
   const MK = "ev:" + B, msg = zz.msgEl(MK);
   const save = async () => {
@@ -825,11 +1129,13 @@ function addEvent(r) {
     if (!allDay.checked && endT.value && start.value && endT.value <= start.value && !endDate.value) return zz.flash(msg, "End time must be after start time", false);
     if (where.value) {
       const ev = { title: t, type: "single", date: date.value, endDate: endDate.value && endDate.value !== date.value ? endDate.value : null, completed: null, allDay: allDay.checked };
+      if (ev.allDay && ev.endDate) { const x = zz.toDate(ev.endDate); x.setDate(x.getDate() + 1); ev.endDate = zz.ymd(x); }
       if (!allDay.checked) { ev.startTime = start.value; ev.endTime = endT.value || start.value; }
       if (note.value) ev.description = note.value;
       try {
-        await zz.fcCreate(B, where.value, ev);
-        zz.say(msg, MK, `✅ Added "${t}" to ${where.options[where.selectedIndex].text.replace("🍎 ", "")} (shows on your iPhone after the next sync)`);
+        const ok = await zz.fcCreate(B, where.value, ev);
+        if (ok === false) throw new Error("That calendar is read-only (subscribed). Pick another one.");
+        zz.say(msg, MK, `✅ Added "${t}" to ${where.options[where.selectedIndex].text} (shows on your iPhone after the next sync)`);
         title.value = ""; note.value = "";
         if (input.after !== false) setTimeout(() => window.__zzCalRefresh && window.__zzCalRefresh(), 800);
       } catch (e) { zz.flash(msg, "⚠️ " + (/scope/i.test(e.message) ? "The calendar plugin didn't allow writing. Remove fullcalendar_token from the Calendar note's properties and connect again with all boxes ticked." : e.message), false); }
@@ -853,7 +1159,7 @@ function addEvent(r) {
     h("div", { class: "zz-row" }, title, date),
     h("div", { class: "zz-row" }, h("label", {}, allDay, " all day"), start, "–", endT, "until", endDate, h("span", { class: "zz-muted" }, "(optional, multi-day)")),
     h("div", { class: "zz-row" }, note, cals.length ? h("span", {}, "Save to ", where) : null, h("button", { class: "zz-btn mod-cta", onclick: save }, "＋ Add"), msg),
-    h("div", { class: "zz-muted" }, cals.length ? "📒 Vault calendar = a small note in Calendar/Events (only in Obsidian). 🍎 = straight into your Apple Calendar, so it's on your iPhone too." : "Each event becomes a small note in Calendar/Events.")));
+    h("div", { class: "zz-muted" }, cals.length ? "Saves straight into your Apple Calendar, so it's on your iPhone too. The calendar is picked from the name (study/exam → UNI, Part-time Job → Work, partner → PARTNER, else Home); change it if you want." : "Connect Apple Calendar above to save events there. Until then each event becomes a small note in Calendar/Events.")));
 }
 
 // ---------- RUN ----------
@@ -861,12 +1167,20 @@ const R = zz.root();
 async function render(mk) {
   R.innerHTML = "";
   try {
-    if (MODE === "month") await monthView(R, mk || zz.today().slice(0, 7));
+    if (MODE === "month") { const v = input.view || VSTORE.get("zz-cal-view") || "month"; const a = window.__zzCalAnchor || zz.today(); await calView(R, ["month", "week", "day"].includes(v) ? v : "month", zz.validYmd(a) ? a : zz.today()); }
     else if (MODE === "agenda") await agendaView(R, input.days || 14, { title: input.title });
     else if (MODE === "today") await todayView(R);
     else if (MODE === "add") addEvent(R);
     else R.append(h("div", { class: "zz-bad" }, "Unknown mode: " + MODE));
   } catch (e) { R.append(h("div", { class: "zz-card zz-bad" }, "⚠️ " + e.message)); }
+  if (MODE !== "add") zz.fcWatch(B, R, () => render());
 }
 if (MODE === "month") window.__zzCalRefresh = () => render();
 await render();
+if (MODE === "month") {
+  const res = await migrateVault().catch(e => ({ done: [], failed: [e.message] }));
+  if (res && (res.done.length || res.failed.length)) {
+    await render();
+    R.prepend(h("div", { class: "zz-card " + (res.failed.length ? "zz-bad" : "") }, res.done.length ? `Moved ${res.done.length} event(s) from the vault into Apple Calendar: ${res.done.join(" · ")}` : "", res.failed.length ? h("div", {}, "⚠️ Couldn't move: " + res.failed.join(" · ")) : null));
+  }
+}

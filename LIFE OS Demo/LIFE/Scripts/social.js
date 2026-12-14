@@ -254,7 +254,7 @@ const zz = (() => {
     for (const f of APP.vault.getMarkdownFiles()) {
       if (base && !f.path.startsWith(base)) continue;
       const rel = f.path.slice(base.length);
-      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md") continue;
+      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md" || /\/\d+\. Semester\//.test(rel)) continue; // finished semesters: no ⏳ counts
       const n = openCount(await APP.vault.cachedRead(f));
       if (n) out.set(f.path, n);
     }
@@ -505,7 +505,7 @@ const zz = (() => {
   function fcState(B) { return !fcPlugin() ? "none" : fcApi(B) ? "on" : "off"; }
   async function fcConnect(B) {
     const pl = fcPlugin(); if (!pl) throw new Error("Install and enable Full Calendar Remastered first.");
-    const tok = await pl.api.requestAccess("zero-z-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
+    const tok = await pl.api.requestAccess("life-os-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
     if (!tok) return false;
     window.__zzFCtok = tok;
     await frontmatter(fix((B || "") + "Calendar.md"), fm => { fm.fullcalendar_token = tok; });
@@ -640,7 +640,7 @@ const zz = (() => {
       if (!examInTable && c.exam_date && toDate(c.exam_date)) add(ymd(toDate(c.exam_date)), { icon: "📝", text: "Exam: " + name, link: c.file.path, kind: "exam", done: c.status === "passed" });
     }
     // content
-    for (const v of dv.pages(`"${B}Social Media/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
+    for (const v of dv.pages(`"${B}Social Media/YouTube/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
     // monthly payments
     if (!opts.noPayments) {
       const tb = tableObjects(await read(fix(B + "Money/Monthly Payments.md")), "Name");
@@ -659,12 +659,12 @@ const zz = (() => {
     if (wt) for (const r of wt.rows) if (validYmd(r.date) && !seen.has(r.date + r.session)) { seen.add(r.date + r.session); add(r.date.trim(), { icon: "🏋️", text: r.session || "Workout", link: fix(B + "Body/Workouts.md"), kind: "workout", done: true }); }
     const gt = tableObjects(await read(fix(B + "Body/Golf.md")), ["Date", "Course"]);
     if (gt) for (const r of gt.rows) if (validYmd(r.date)) add(r.date.trim(), { icon: "⛳", text: `Golf ${r.score || ""}${r.course ? " · " + r.course : ""}`, link: fix(B + "Body/Golf.md"), kind: "golf", done: true });
-    const ft = tableObjects(await read(fix(B + "Business/Part-time Job.md")), ["Date", "Start"]);
-    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Business/Part-time Job.md"), kind: "shift" });
+    const ft = tableObjects(await read(fix(B + "Work & Business/Part-time Job.md")), ["Date", "Start"]);
+    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Work & Business/Part-time Job.md"), kind: "shift" });
     // Apple Calendar (Full Calendar Remastered, if connected)
     if (!opts.noApple) { try { for (const it of fcItems(B, from, to)) if (it.date >= from && it.date <= to) items.push(it); } catch (e) { console.warn("LIFE OS Apple Calendar:", e); } }
     // deadlines
-    const biz = dv.page(fix(B + "Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Business/Business.md"), kind: "deadline" });
+    const biz = dv.page(fix(B + "Work & Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Work & Business/Business.md"), kind: "deadline" });
     const golf = dv.page(fix(B + "Body/Golf")); if (golf && golf.deadline) add(ymd(toDate(golf.deadline)), { icon: "⛳", text: "Handicap < 10 deadline", link: fix(B + "Body/Golf.md"), kind: "deadline" });
     for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) for (const [d, n] of Object.entries(holidaysAT(y))) add(d, { icon: "🇦🇹", text: n, kind: "holiday" });
     const order = { holiday: 0, exam: 1, event: 2, apple: 2, class: 3, shift: 4, deadline: 5, content: 6, task: 7, payment: 8, workout: 9, golf: 10 };
@@ -682,7 +682,7 @@ const MODE = (input && input.mode) || "platforms";
 const HUB = zz.fix(B + "Social Media/Social Media.md");
 const SLOG = HUB; // the stats log table lives at the bottom of the Social Media note
 const SLOG_T = ["Date", "Platform"];
-const CONTENT = zz.fix(B + "Social Media/Content");
+const CONTENT = zz.fix(B + "Social Media/YouTube/Content");
 const STAGES = ["idea", "script", "filmed", "edited", "published"];
 const STAGE_ICON = { idea: "💡", script: "📝", filmed: "🎥", edited: "✂️", published: "✅" };
 const PLATFORMS = [
@@ -724,7 +724,7 @@ function platformsView(r, stats) {
       h("div", { class: "zz-muted" }, st === "later" && !now ? "starts later" : `${p.unit}` + (diff !== null ? ` · ${diff >= 0 ? "+" : ""}${diff} (30 d)` : "") + (last ? ` · ${last.date.slice(5)}` : "")),
       goal ? zz.bar(now / goal * 100) : null));
   }
-  card.append(grid, h("div", { class: "zz-muted" }, `@${hub.handle || "mychannel"} · YouTube goal: ${zz.n0(hub.goal_yt_subscribers) || "—"} subscribers` + (later.length ? ` · later: ${later.map(p => p.name).join(", ")}` : "")));
+  card.append(grid, h("div", { class: "zz-muted" }, `@${hub.handle || "yourhandle"} · YouTube goal: ${zz.n0(hub.goal_yt_subscribers) || "—"} subscribers` + (later.length ? ` · later: ${later.map(p => p.name).join(", ")}` : "")));
   // update form
   const sel = h("select", {}, PLATFORMS.filter(p => statusOf(p) !== "later").map(p => h("option", { value: p.id }, `${p.icon} ${p.name}`)));
   const fol = h("input", { type: "text", inputmode: "numeric", placeholder: "Followers / subs", style: "width:130px" });
