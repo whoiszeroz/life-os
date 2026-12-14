@@ -11,7 +11,7 @@ grade:
 ---
 
 # 📘 Statistics
-← [[Uni]]
+← [[Uni]] · ✅ [[Statistics Learning Checklist]]
 
 ```dataviewjs
 const P = dv.current().file.path, H = app.vault.getFiles().map(f => f.path).filter(p => p.endsWith("Scripts/home.js")).map(p => p.slice(0, -15)).sort((a, b) => b.length - a.length), B = H.find(b => P.startsWith(b)) ?? H[0] ?? "";
