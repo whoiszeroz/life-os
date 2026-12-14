@@ -1,9 +1,9 @@
 ---
-title: Self-Improvement
-tags: [self-improvement, dashboard]
+title: Growth
+tags: [growth, dashboard]
 ---
 
-# 🧠 Self-Improvement
+# 🚀 Growth
 ← [[Home]] · [[Vision & Identity]] · [[Habits]] · [[Learning & Skills]] · [[Weekly Review]]
 
 > [!quote] North Star

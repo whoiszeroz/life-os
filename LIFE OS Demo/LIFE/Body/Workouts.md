@@ -59,6 +59,7 @@ await dv.view(B + "Scripts/fitness", {base: B, mode: "plan"});
 > **Effort:** finish each set with **1–2 reps left in the tank** (weeks 1–2: 3 reps left while I learn the weights).
 
 ## ✅ To-dos
+- [ ] new bench press pr
 
 ---
 
@@ -145,3 +146,25 @@ await dv.view(B + "Scripts/fitness", {base: B, mode: "plan"});
 | 2026-10-26 | A · Strength | Good energy |
 | 2026-10-29 | B · Size | Short on time, kept rest short |
 | 2026-11-02 | A · Strength | Slept badly, still ok |
+
+## 🤸 Other activities
+*The choices besides your gym sessions in Log a workout. Add or remove rows freely.*
+| Activity | Emoji |
+|---|---|
+| Judo | 🥋 |
+| Calisthenics | 🤸 |
+| Snowboard | 🏂 |
+| Ski | ⛷ |
+| Running | 🏃 |
+| Swimming | 🏊 |
+| Hiking | 🥾 |
+| Bouldering | 🧗 |
+| Football | ⚽ |
+| Cycling | 🚴 |
+| mountain climbing |  |
+
+## 🤸 Activity log
+*Judo, calisthenics, snowboard … (filled by Log a workout). They count as workouts this week.*
+| Date | Activity | Minutes | Note |
+|---|---|---|---|
+| 2026-11-17 | mountain climbing | 300 |  |

@@ -254,7 +254,7 @@ const zz = (() => {
     for (const f of APP.vault.getMarkdownFiles()) {
       if (base && !f.path.startsWith(base)) continue;
       const rel = f.path.slice(base.length);
-      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md") continue;
+      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md" || /\/\d+\. Semester\//.test(rel)) continue; // finished semesters: no ⏳ counts
       const n = openCount(await APP.vault.cachedRead(f));
       if (n) out.set(f.path, n);
     }
@@ -401,7 +401,8 @@ const zz = (() => {
       const tags = (body.match(/(^|\s)#[\w/-]+/g) || []).map(t => t.trim().slice(1).toLowerCase());
       const clean = body.replace(/\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (_, a, b) => b || a).replace(/(^|\s)#[\w/-]+/g, " ")
         .replace(/(📅|✅|⏳|🛫|➕|⏫|🔼|🔽)️?\s*\d{4}-\d{2}-\d{2}/gu, " ").replace(/🔁\s*[^📅✅⏳🛫➕]*/gu, " ").replace(/\s+/g, " ").trim();
-      out.push({ line: i, raw: ln, done: m[1] !== " ", text: clean || body.trim(), due, doneDate, tags, section: head, inTodo });
+      const recur = (/🔁\s*every\s+(\d+\s+)?(day|week|month|year)s?/iu.exec(body) || [])[0] || "";
+      out.push({ line: i, raw: ln, done: m[1] !== " ", text: clean || body.trim(), due, doneDate, tags, section: head, inTodo, recur });
     }
     return out;
   }
@@ -446,6 +447,103 @@ const zz = (() => {
       lines[i] = t; ok = true; return lines.join("\n");
     });
     return ok;
+  }
+  // sets (or clears with "") the 📅 due date of one to-do line
+  async function setTaskDue(path, line, raw, due) {
+    let ok = false;
+    await write(path, text => {
+      const lines = text.split("\n"); const i = lines[line] === raw ? line : lines.indexOf(raw);
+      if (i < 0) return text;
+      let t = lines[i].replace(/\s*📅️?\s*\d{4}-\d{2}-\d{2}/u, "");
+      if (due) { const m = /\s✅/u.exec(t); t = m ? t.slice(0, m.index) + " 📅 " + due + t.slice(m.index) : t.replace(/\s+$/, "") + " 📅 " + due; }
+      lines[i] = t; ok = true; return lines.join("\n");
+    });
+    return ok;
+  }
+  // a note with a "| Summary week | Done | Still open |" table (Part-time Job) keeps a record of what got done
+  function recordDone(text, items) {
+    const tb = tableObjects(text, "Summary week"); if (!tb || !items.length) return text;
+    const map = new Map(tb.rows.filter(r => validYmd(r["summary week"])).map(r => [r["summary week"].trim(), { done: String(r.done || "").split(" · ").map(x => x.trim()).filter(Boolean), open: String(r["still open"] || "").split(" · ").map(x => x.trim()).filter(Boolean) }]));
+    for (const it of items) {
+      const w = ymd(weekStart(toDate(it.date || today()))), name = it.text.replace(/\|/g, "/");
+      const v = map.get(w) || { done: [], open: [] };
+      if (!v.done.includes(name)) v.done.push(name);
+      v.open = v.open.filter(x => x !== name); map.set(w, v);
+    }
+    const rows = [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([w, v]) => [w, v.done.join(" · "), v.open.join(" · ")]);
+    return setTable(text, "Summary week", ["Summary week", "Done", "Still open"], rows);
+  }
+  // "🔁 every 2 days" → the next date, counted from today
+  function nextRecur(recur, from) {
+    const m = /every\s+(\d+\s+)?(day|week|month|year)/i.exec(recur || ""); if (!m) return "";
+    const n = parseInt(m[1]) || 1, d = toDate(from || today());
+    if (/day/i.test(m[2])) d.setDate(d.getDate() + n); else if (/week/i.test(m[2])) d.setDate(d.getDate() + 7 * n);
+    else if (/month/i.test(m[2])) d.setMonth(d.getMonth() + n); else d.setFullYear(d.getFullYear() + n);
+    return ymd(d);
+  }
+  const reschedule = (line, due) => { let t = line.replace(/^(\s*[-*+] )\[[^\]]\]/, "$1[ ]").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/u, "").replace(/\s*📅️?\s*\d{4}-\d{2}-\d{2}/u, ""); return t.replace(/\s+$/, "") + " 📅 " + due; };
+  // ticking a to-do on a board: it is removed from its note (and saved in the weekly summary if the note has one)
+  // ↩️ undo log: every ticked-off to-do is kept here (last 40) so it can be put back
+  function undoLogPath(p) {
+    const bases = APP.vault.getFiles().map(f => f.path).filter(x => x.endsWith("Scripts/home.js")).map(x => x.slice(0, -15)).sort((a, b) => b.length - a.length);
+    const b = bases.find(x => String(p || "").startsWith(x)) ?? bases[0] ?? "";
+    return b + "Scripts/Recently done.md";
+  }
+  async function doneLog(p) {
+    const f = getFile(undoLogPath(p)); if (!f) return [];
+    return (await APP.vault.read(f)).split("\n").map(l => { try { return l.startsWith("{") ? JSON.parse(l) : null; } catch (e) { return null; } }).filter(Boolean);
+  }
+  async function saveDoneLog(p, list) {
+    const lp = undoLogPath(p), body = "Undo log for ticked-off to-dos (used by ↩️ Recently done on the TO DO page). Don't edit.\n" + list.slice(0, 40).map(x => JSON.stringify(x)).join("\n") + "\n";
+    const f = getFile(lp); if (f) await APP.vault.modify(f, body); else await APP.vault.create(lp, body);
+  }
+  async function logDone(entries) {
+    if (!entries.length) return;
+    try { const p = entries[0].path; const list = await doneLog(p); await saveDoneLog(p, [...entries.map(e => ({ ...e, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: new Date().toISOString().slice(0, 16) })), ...list]); } catch (e) { console.warn("done log", e); }
+  }
+  async function undoDone(id, p) {
+    const list = await doneLog(p), e = list.find(x => x.id === id); if (!e) throw new Error("Already undone");
+    await write(e.path, text => {
+      const lines = text.split("\n");
+      if (e.now) { const i = lines.indexOf(e.now); if (i >= 0) { lines[i] = e.raw; return lines.join("\n"); } }
+      if (lines.includes(e.raw)) return text;
+      const at = Math.max(0, Math.min(e.line ?? lines.length, lines.length));
+      lines.splice(at, 0, e.raw); return lines.join("\n");
+    });
+    await saveDoneLog(p, list.filter(x => x.id !== id));
+    return e;
+  }
+  async function completeTask(path, line, raw) {
+    let ok = false; const log = [];
+    await write(path, text => {
+      const lines = text.split("\n"); const i = lines[line] === raw ? line : lines.indexOf(raw);
+      if (i < 0) return text;
+      const t = parseTasks(text).find(x => x.line === i);
+      if (t && t.recur) { const was = lines[i]; lines[i] = reschedule(lines[i], nextRecur(t.recur)); ok = true; log.push({ path, line: i, raw: was, now: lines[i], text: t.text }); return lines.join("\n"); }
+      log.push({ path, line: i, raw: lines[i], text: t ? t.text : lines[i] });
+      lines.splice(i, 1); ok = true;
+      return t ? recordDone(lines.join("\n"), [{ text: t.text, date: today() }]) : lines.join("\n");
+    });
+    await logDone(log);
+    return ok;
+  }
+  // removes to-dos that were ticked inside a note ("- [x]" in a To-dos section)
+  async function purgeDone(path, all) {
+    let n = 0; const log = [];
+    await write(path, text => {
+      const all_ = parseTasks(text), done = all_.filter(t => t.done && (t.inTodo || all));
+      if (!done.length) return text;
+      const lines = text.split("\n"), drop = new Set(); n = done.length;
+      for (const t of done) {
+        // recurring: keep it coming back (unless the Tasks plugin already made the next one)
+        if (t.recur && !all_.some(o => !o.done && o.recur && o.text === t.text)) lines[t.line] = reschedule(lines[t.line], nextRecur(t.recur, t.doneDate || today()));
+        else { drop.add(t.line); log.push({ path, line: t.line - drop.size + 1, raw: lines[t.line].replace(/^(\s*[-*+] )\[[^\]]\]/, "$1[ ]").replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/u, ""), text: t.text }); }
+      }
+      const next = lines.filter((_, i) => !drop.has(i)).join("\n");
+      return recordDone(next, done.map(t => ({ text: t.text, date: t.doneDate || today() })));
+    });
+    await logDone(log);
+    return n;
   }
   // adds "- [ ] text #tag 📅 due" to the end of the note's To-dos section (creates the section if missing)
   async function addTask(path, text, due, tag) {
@@ -505,7 +603,7 @@ const zz = (() => {
   function fcState(B) { return !fcPlugin() ? "none" : fcApi(B) ? "on" : "off"; }
   async function fcConnect(B) {
     const pl = fcPlugin(); if (!pl) throw new Error("Install and enable Full Calendar Remastered first.");
-    const tok = await pl.api.requestAccess("zero-z-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
+    const tok = await pl.api.requestAccess("life-os-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
     if (!tok) return false;
     window.__zzFCtok = tok;
     await frontmatter(fix((B || "") + "Calendar.md"), fm => { fm.fullcalendar_token = tok; });
@@ -640,7 +738,7 @@ const zz = (() => {
       if (!examInTable && c.exam_date && toDate(c.exam_date)) add(ymd(toDate(c.exam_date)), { icon: "📝", text: "Exam: " + name, link: c.file.path, kind: "exam", done: c.status === "passed" });
     }
     // content
-    for (const v of dv.pages(`"${B}Social Media/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
+    for (const v of dv.pages(`"${B}Social Media/YouTube/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
     // monthly payments
     if (!opts.noPayments) {
       const tb = tableObjects(await read(fix(B + "Money/Monthly Payments.md")), "Name");
@@ -659,18 +757,20 @@ const zz = (() => {
     if (wt) for (const r of wt.rows) if (validYmd(r.date) && !seen.has(r.date + r.session)) { seen.add(r.date + r.session); add(r.date.trim(), { icon: "🏋️", text: r.session || "Workout", link: fix(B + "Body/Workouts.md"), kind: "workout", done: true }); }
     const gt = tableObjects(await read(fix(B + "Body/Golf.md")), ["Date", "Course"]);
     if (gt) for (const r of gt.rows) if (validYmd(r.date)) add(r.date.trim(), { icon: "⛳", text: `Golf ${r.score || ""}${r.course ? " · " + r.course : ""}`, link: fix(B + "Body/Golf.md"), kind: "golf", done: true });
-    const ft = tableObjects(await read(fix(B + "Business/Part-time Job.md")), ["Date", "Start"]);
-    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Business/Part-time Job.md"), kind: "shift" });
+    const ft = tableObjects(await read(fix(B + "Work & Business/Part-time Job.md")), ["Date", "Start"]);
+    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Work & Business/Part-time Job.md"), kind: "shift" });
     // Apple Calendar (Full Calendar Remastered, if connected)
     if (!opts.noApple) { try { for (const it of fcItems(B, from, to)) if (it.date >= from && it.date <= to) items.push(it); } catch (e) { console.warn("LIFE OS Apple Calendar:", e); } }
     // deadlines
-    const biz = dv.page(fix(B + "Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Business/Business.md"), kind: "deadline" });
+    const biz = dv.page(fix(B + "Work & Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Work & Business/Business.md"), kind: "deadline" });
     const golf = dv.page(fix(B + "Body/Golf")); if (golf && golf.deadline) add(ymd(toDate(golf.deadline)), { icon: "⛳", text: "Handicap < 10 deadline", link: fix(B + "Body/Golf.md"), kind: "deadline" });
     for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) for (const [d, n] of Object.entries(holidaysAT(y))) add(d, { icon: "🇦🇹", text: n, kind: "holiday" });
+    // Apple Calendar connected → the calendar shows only Apple events (+ holidays)
+    if (!opts.allSources) { let on = false; try { on = !!(fcApi(B) && fcCalendars(B).length); } catch (e) { } if (on) { const keep = items.filter(it => it.kind === "apple" || it.kind === "holiday"); items.length = 0; items.push(...keep); } }
     const order = { holiday: 0, exam: 1, event: 2, apple: 2, class: 3, shift: 4, deadline: 5, content: 6, task: 7, payment: 8, workout: 9, golf: 10 };
     return items.sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99") || order[a.kind] - order[b.kind]);
   }
-  return { APP, pad, ymd, today, parseYmd, validYmd, toDate, daysBetween, daysUntil, monthKey, addMonths, monthName, weekStart, num, n0, round2, eur, eur0, fmt, plain, getFile, read, write, frontmatter, ensureFolder, createFile, safeName, link, tableObjects, readTable, setTable, writeTable, trash, openCount, computeOpen, sidebar, splitRow, findTable, makeRow, appendRow, deleteRow, h, root, bar, stat, flash, msgEl, say, confirmBtn, errorBox, lineChart, barChart, donut, PALETTE, collect, timeStr, easter, holidaysAT, parseTasks, toggleTask, moveTask, setTaskTag, addTask, ensureTable, fcPlugin, fcApi, fcState, fcConnect, fcCalendars, fcCreate, occurrences, isoDay, TODO_HEAD, fix };
+  return { APP, pad, ymd, today, parseYmd, validYmd, toDate, daysBetween, daysUntil, monthKey, addMonths, monthName, weekStart, num, n0, round2, eur, eur0, fmt, plain, getFile, read, write, frontmatter, ensureFolder, createFile, safeName, link, tableObjects, readTable, setTable, writeTable, trash, openCount, computeOpen, sidebar, splitRow, findTable, makeRow, appendRow, deleteRow, h, root, bar, stat, flash, msgEl, say, confirmBtn, errorBox, lineChart, barChart, donut, PALETTE, collect, timeStr, easter, holidaysAT, parseTasks, toggleTask, moveTask, setTaskTag, setTaskDue, completeTask, purgeDone, doneLog, undoDone, recordDone, addTask, ensureTable, fcPlugin, fcApi, fcState, fcConnect, fcCalendars, fcCreate, occurrences, isoDay, TODO_HEAD, fix };
 })();
 // ===== end shared helpers =====
 
@@ -679,9 +779,9 @@ const zz = (() => {
 const { h } = zz;
 const B = (input && input.base) || "";
 const MODE = (input && input.mode) || "options";
-const HUB = zz.fix(B + "Business/Business.md");
-const RESEARCH = zz.fix(B + "Business/Research");
-const INBOX = zz.fix(B + "Business/Inbox");
+const HUB = zz.fix(B + "Work & Business/Business.md");
+const RESEARCH = zz.fix(B + "Work & Business/Research");
+const INBOX = zz.fix(B + "Work & Business/Inbox");
 
 async function optionsView(r) {
   const hub = dv.page(HUB) || {};
@@ -713,7 +813,7 @@ async function optionsView(r) {
 async function inboxView(r) {
   const files = zz.APP.vault.getFiles().filter(f => f.path.startsWith(INBOX + "/") && !/README\.md$/i.test(f.path) && !f.path.includes("/Done/"));
   const card = h("div", { class: "zz-card" }, h("h4", {}, `📥 Inbox (${files.length})`));
-  if (!files.length) card.append(h("div", { class: "zz-muted" }, "Empty. Drop files into Business/Inbox (PDFs, screenshots, notes), then ask Claude to process the inbox."));
+  if (!files.length) card.append(h("div", { class: "zz-muted" }, "Empty. Drop files into Work & Business/Inbox (PDFs, screenshots, notes), then ask Claude to process the inbox."));
   else {
     const t = h("table", { class: "zz-table" }, h("tr", {}, ["File", "Type", "Added"].map(x => h("th", {}, x))));
     files.sort((a, b) => (b.stat?.mtime || 0) - (a.stat?.mtime || 0)).forEach(f => t.append(h("tr", {}, h("td", {}, zz.link(f.name, f.path)), h("td", { class: "zz-muted" }, f.extension), h("td", { class: "zz-muted" }, f.stat?.mtime ? zz.ymd(new Date(f.stat.mtime)) : ""))));
@@ -723,8 +823,8 @@ async function inboxView(r) {
 }
 
 
-// ---------- FRIENDLY FIRE (weekly) ----------
-const FF = zz.fix(B + "Business/Part-time Job.md");
+// ---------- PART-TIME JOB (weekly) ----------
+const FF = zz.fix(B + "Work & Business/Part-time Job.md");
 const REC_T = "Weekly task", TODO_T = ["Week", "Task"], SHIFT_T = ["Date", "Start"], NOTES_T = "Week of";
 const keyf = s => String(s || "").trim().toLowerCase();
 const yesf = s => /^(yes|y|ja|true|1|✅|x|on)$/i.test(String(s || "").trim());
@@ -761,7 +861,7 @@ async function ffSummarySync(d) {
     for (const w of weeks) {
       const tasks = weekTasks(d, w), done = tasks.filter(x => x.done).map(x => x.task.replace(/\|/g, "/"));
       const o = old.get(w) || { done: [], open: "" };
-      const merged = w === cur ? done : [...new Set([...o.done, ...done])];
+      const merged = [...new Set([...o.done, ...done])];
       old.set(w, { done: merged, open: w === cur ? tasks.filter(x => !x.done).map(x => x.task.replace(/\|/g, "/")).join(" · ") : o.open });
     }
     const rows = [...old.entries()].filter(([w, v]) => v.done.length || v.open || w === cur).sort((a, b) => b[0].localeCompare(a[0])).map(([w, v]) => [w, v.done.join(" · "), v.open]);
@@ -772,11 +872,15 @@ async function ffSummarySync(d) {
   if (t0 !== null && calc(t0) !== t0) await zz.write(FF, calc);
 }
 async function ffWeek(r, week) {
+  await zz.purgeDone(FF).catch(() => 0);
   await ffSummarySync(await ffData());
   const d = await ffData();
   const MK = "ff:" + B, msg = zz.msgEl(MK);
   const cur = mondayOf(zz.today());
-  const tasks = weekTasks(d, week), done = tasks.filter(t => t.done).length;
+  const tasks = weekTasks(d, week);
+  { const st = zz.tableObjects(await zz.read(FF), SUM_T); const row = st && st.rows.find(x => (x["summary week"] || "").trim() === week);
+    if (row) for (const n of splitDot(row.done)) if (!tasks.some(t => keyf(t.task) === keyf(n))) tasks.push({ task: n, done: true, logged: true }); }
+  const done = tasks.filter(t => t.done).length;
   const ws = d.shifts.filter(s => mondayOf(s.date) === week), hrs = ws.reduce((s, x) => s + (isFinite(x.hours) ? x.hours : 0), 0);
   const card = h("div", { class: "zz-card" });
   card.append(h("div", { class: "zz-row" },
@@ -790,15 +894,16 @@ async function ffWeek(r, week) {
   // to-dos
   const tl = h("div", {});
   for (const t of tasks) {
-    const cb = h("input", { type: "checkbox", checked: t.done });
+    const cb = h("input", { type: "checkbox", checked: t.done, disabled: !!t.logged, title: t.logged ? "Done: saved in the weekly summary" : "" });
     cb.addEventListener("change", async () => {
       cb.disabled = true;
-      if (t.check) await zz.toggleTask(FF, t.check.line, t.check.raw, cb.checked);
+      if (t.check && cb.checked) await zz.completeTask(FF, t.check.line, t.check.raw);
+      else if (t.check) await zz.toggleTask(FF, t.check.line, t.check.raw, false);
       else if (t.row) await zz.write(FF, text => { const tb = zz.tableObjects(text, TODO_T); if (!tb) return text; const row = tb.t.rows.find(x => x.line === t.row.line && x.raw === t.row.raw) || tb.t.rows.find(x => x.raw === t.row.raw); if (!row) return text; const i = tb.keys.indexOf("done"); row.cells[i] = cb.checked ? "yes" : "no"; tb.t.lines[row.line] = zz.makeRow(row.cells); return tb.t.lines.join("\n"); });
       else await zz.appendRow(FF, TODO_T, [week, t.task, cb.checked ? "yes" : "no"]);
       await rerender(week);
     });
-    const del = !t.recurring ? zz.confirmBtn("✕", async () => { const x = t.check || t.row; await zz.deleteRow(FF, x.line, x.raw); await rerender(week); }) : null;
+    const del = !t.recurring && !t.logged ? zz.confirmBtn("✕", async () => { const x = t.check || t.row; await zz.deleteRow(FF, x.line, x.raw); await rerender(week); }) : null;
     tl.append(h("div", { class: "zz-row", style: "margin:2px 0" }, h("label", { style: t.done ? "text-decoration:line-through;opacity:.6" : "" }, cb, " ", t.task), t.recurring ? h("span", { class: "zz-chip" }, "🔁 weekly") : null, t.due && !t.done ? h("span", { class: "zz-chip" }, "📅 " + zz.toDate(t.due).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })) : null, del));
   }
   if (!tasks.length) tl.append(h("div", { class: "zz-muted" }, "No to-dos for this week yet."));

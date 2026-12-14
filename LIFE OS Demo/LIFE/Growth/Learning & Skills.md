@@ -1,11 +1,11 @@
 ---
 title: Learning & Skills
-tags: [self-improvement, learning]
+tags: [growth, learning]
 learning_hours_per_week: 3
 ---
 
 # 🧠 Learning & Skills
-← [[Self-Improvement]]
+← [[Growth]]
 
 **Rule:** learning only counts if it ends in something built, posted or passed.
 

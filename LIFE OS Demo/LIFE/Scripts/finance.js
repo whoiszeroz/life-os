@@ -254,7 +254,7 @@ const zz = (() => {
     for (const f of APP.vault.getMarkdownFiles()) {
       if (base && !f.path.startsWith(base)) continue;
       const rel = f.path.slice(base.length);
-      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md") continue;
+      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md" || /\/\d+\. Semester\//.test(rel)) continue; // finished semesters: no ⏳ counts
       const n = openCount(await APP.vault.cachedRead(f));
       if (n) out.set(f.path, n);
     }
@@ -505,7 +505,7 @@ const zz = (() => {
   function fcState(B) { return !fcPlugin() ? "none" : fcApi(B) ? "on" : "off"; }
   async function fcConnect(B) {
     const pl = fcPlugin(); if (!pl) throw new Error("Install and enable Full Calendar Remastered first.");
-    const tok = await pl.api.requestAccess("zero-z-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
+    const tok = await pl.api.requestAccess("life-os-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
     if (!tok) return false;
     window.__zzFCtok = tok;
     await frontmatter(fix((B || "") + "Calendar.md"), fm => { fm.fullcalendar_token = tok; });
@@ -640,7 +640,7 @@ const zz = (() => {
       if (!examInTable && c.exam_date && toDate(c.exam_date)) add(ymd(toDate(c.exam_date)), { icon: "📝", text: "Exam: " + name, link: c.file.path, kind: "exam", done: c.status === "passed" });
     }
     // content
-    for (const v of dv.pages(`"${B}Social Media/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
+    for (const v of dv.pages(`"${B}Social Media/YouTube/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
     // monthly payments
     if (!opts.noPayments) {
       const tb = tableObjects(await read(fix(B + "Money/Monthly Payments.md")), "Name");
@@ -659,12 +659,12 @@ const zz = (() => {
     if (wt) for (const r of wt.rows) if (validYmd(r.date) && !seen.has(r.date + r.session)) { seen.add(r.date + r.session); add(r.date.trim(), { icon: "🏋️", text: r.session || "Workout", link: fix(B + "Body/Workouts.md"), kind: "workout", done: true }); }
     const gt = tableObjects(await read(fix(B + "Body/Golf.md")), ["Date", "Course"]);
     if (gt) for (const r of gt.rows) if (validYmd(r.date)) add(r.date.trim(), { icon: "⛳", text: `Golf ${r.score || ""}${r.course ? " · " + r.course : ""}`, link: fix(B + "Body/Golf.md"), kind: "golf", done: true });
-    const ft = tableObjects(await read(fix(B + "Business/Part-time Job.md")), ["Date", "Start"]);
-    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Business/Part-time Job.md"), kind: "shift" });
+    const ft = tableObjects(await read(fix(B + "Work & Business/Part-time Job.md")), ["Date", "Start"]);
+    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Work & Business/Part-time Job.md"), kind: "shift" });
     // Apple Calendar (Full Calendar Remastered, if connected)
     if (!opts.noApple) { try { for (const it of fcItems(B, from, to)) if (it.date >= from && it.date <= to) items.push(it); } catch (e) { console.warn("LIFE OS Apple Calendar:", e); } }
     // deadlines
-    const biz = dv.page(fix(B + "Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Business/Business.md"), kind: "deadline" });
+    const biz = dv.page(fix(B + "Work & Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Work & Business/Business.md"), kind: "deadline" });
     const golf = dv.page(fix(B + "Body/Golf")); if (golf && golf.deadline) add(ymd(toDate(golf.deadline)), { icon: "⛳", text: "Handicap < 10 deadline", link: fix(B + "Body/Golf.md"), kind: "deadline" });
     for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) for (const [d, n] of Object.entries(holidaysAT(y))) add(d, { icon: "🇦🇹", text: n, kind: "holiday" });
     const order = { holiday: 0, exam: 1, event: 2, apple: 2, class: 3, shift: 4, deadline: 5, content: 6, task: 7, payment: 8, workout: 9, golf: 10 };
@@ -692,8 +692,8 @@ const TYPE_LABEL = { Expense: "Expenses", Saving: "Savings", Income: "Earned inc
 const GOALS = zz.fix(B + "Money/Savings Goals.md");
 const GOAL_H = ["Goal", "Emoji", "Color", "Per month", "Target", "Deadline", "Already saved", "Saved in"];
 const CAT_H = ["Category", "Emoji", "Type", "Group", "Color", "Budget / month", "Goal", "Deadline", "Already saved", "Saved in"];
-const ACC_H = ["Account", "Emoji", "Starting balance", "Since", "Default"];
-const LOG_H = ["Date", "Category", "Amount", "Account", "Note"];
+const ACC_H = ["Account", "Emoji", "Balance", "Updated", "Default", "For"];
+const LOG_H = ["Date", "Category", "Amount", "Account", "Note", "Booked"];
 const PAY_H = ["Name", "Category", "Amount", "Account", "Day", "Start", "Active", "What for"];
 const SECTIONS = { add: "➕ Quick add", accounts: "🏦 Accounts", month: "📅 This month", food: "🛒 Food this week", afford: "🤔 Can I afford it?", savings: "🎯 Savings goals", history: "📊 Spending per month", milestones: "🚀 Income milestones", networth: "💎 Net worth" };
 const DEFAULT_SECTIONS = ["add", "accounts", "month", "food", "afford", "savings", "history", "milestones", "networth"];
@@ -725,11 +725,14 @@ async function loadSettings() {
   if (gt) gt.rows.filter(r => r.goal && !cats.some(c => key(c.name) === key(r.goal))).forEach((r, i) => cats.push({ name: r.goal.trim(), emoji: r.emoji || "", type: "Saving", group: "Savings", color: validColor(r.color) || zz.PALETTE[(cats.length + i) % zz.PALETTE.length],
     budget: zz.n0(r["per month"]), goal: zz.n0(r.target), deadline: (r.deadline || "").trim(), start: zz.n0(r["already saved"]), savedIn: (r["saved in"] || "").trim(), order: cats.length, fromGoals: true }));
   const at = zz.tableObjects(text, "Account");
-  ACCOUNTS = at ? at.rows.filter(r => r.account).map(r => ({ name: r.account, emoji: r.emoji || "", startBal: zz.n0(r["starting balance"]), since: zz.validYmd(r.since) ? r.since.trim() : "", def: yes(r.default) })) : [];
+  ACCOUNTS = at ? at.rows.filter(r => r.account).map(r => ({ name: r.account, emoji: r.emoji || "", startBal: zz.n0(r.balance ?? r["starting balance"]), since: zz.validYmd(r.updated ?? r.since) ? String(r.updated ?? r.since).trim() : "", def: yes(r.default), for: String(r.for || "").trim(), noBal: String(r.balance ?? r["starting balance"] ?? "").trim() === "" })) : [];
   return cats;
 }
 const defaultAccount = () => (ACCOUNTS.find(a => a.def) || ACCOUNTS[0] || { name: "" }).name;
 const accLabel = a => (a.emoji ? a.emoji + " " : "") + a.name;
+// "For" column: empty = money to spend · "emergency" = emergency fund · "YYYY-MM" = put aside for that month (spendable from then on)
+const accKind = a => { const f = String(a.for || "").trim().toLowerCase(); if (!f) return "spend"; if (/^\d{4}-\d{2}$/.test(f)) return f > zz.today().slice(0, 7) ? "later" : "spend"; return "emergency"; };
+const accNote = a => { const k = accKind(a); return k === "emergency" ? "🛟 emergency fund" : k === "later" ? "📅 for " + zz.monthName(String(a.for).trim()) : /^\d{4}-\d{2}$/.test(String(a.for || "").trim()) ? "✅ " + zz.monthName(String(a.for).trim()) + " money, usable now" : ""; };
 async function loadLog() {
   const tb = zz.tableObjects(await zz.read(LOG), "Date");
   if (!tb) throw new Error("No table starting with 'Date' in " + LOG);
@@ -737,7 +740,7 @@ async function loadLog() {
   for (const r of tb.rows) {
     const amount = zz.num(r.amount);
     if (!zz.validYmd(r.date) || !isFinite(amount) || !r.category) continue;
-    out.push({ line: r._line, raw: r._raw, date: r.date.trim(), cat: r.category.trim(), amount, note: r.note || "", account: (r.account || "").trim() });
+    out.push({ line: r._line, raw: r._raw, date: r.date.trim(), cat: r.category.trim(), amount, note: r.note || "", account: (r.account || "").trim(), booked: !!String(r.booked || "").trim() });
   }
   return out;
 }
@@ -781,6 +784,7 @@ function missingRecurring(text, pays) {
   return { t: tb.t, rows };
 }
 async function applyRecurring() {
+  if ((dv.page(MONEY) || {}).payments_tick === true) return 0; // payments are ticked by hand (🔁 checklist)
   const pays = (await loadPayments()).filter(p => p.active && isFinite(p.amount) && p.amount !== 0 && p.cat && validMonth(p.start));
   if (!pays.length) return 0;
   const text = await zz.read(LOG);
@@ -795,6 +799,169 @@ async function applyRecurring() {
     return t.lines.join("\n");
   });
   return added;
+}
+
+// ---------- 💶 INCOME & SAVINGS OVERVIEW (planned → received, and what's saved) ----------
+async function incomeView(r, cats, log, rerender) {
+  const mk = nowMonth(), inMonth = e => e.date.startsWith(mk) && !isTransfer(e);
+  const MK = "inc:" + B, msg = zz.msgEl(MK);
+  const fmtD = d => zz.toDate(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const etb = zz.tableObjects(await zz.read(SETTINGS), "Expected");
+  const expected = (etb ? etb.rows : []).filter(x => String(x.expected || "").trim()).map(x => ({ name: String(x.expected).trim(), cat: String(x.category || "").trim(), amount: zz.num(x.amount), account: String(x.account || "").trim(), when: String(x.when || "").trim(), got: String(x.received || "").trim() }));
+  const expNote = x => "💸 expected: " + x.name;
+  const isExpEntry = e => /^💸 expected: /.test(String(e.note || ""));
+  const saveExpected = async () => zz.writeTable(SETTINGS, "Expected", EXP_H, expected.map(x => [x.name.replace(/\|/g, "/"), x.cat, zz.plain(x.amount), x.account || defaultAccount(), x.when.replace(/\|/g, "/"), x.got]));
+  // inline "it arrived" form: date · amount · account
+  const arrivedForm = (host, { cat, amount, account, note, exp }) => {
+    const old = host.querySelector(".zz-arr"); if (old) { old.remove(); return; }
+    const today = zz.today(), d0 = today.startsWith(mk) ? today : `${mk}-01`;
+    const d = h("input", { type: "date", value: d0 });
+    const a = h("input", { type: "text", inputmode: "decimal", value: zz.plain(amount), style: "width:90px" });
+    const acc = h("select", {}, ACCOUNTS.map(x => h("option", { value: x.name, selected: key(x.name) === key(account || defaultAccount()) }, (x.emoji ? x.emoji + " " : "") + x.name)));
+    const save = h("button", { class: "zz-btn mod-cta", onclick: async () => {
+      const amt = zz.num(a.value); if (!zz.validYmd(d.value)) return zz.flash(msg, "Pick the date", false); if (!isFinite(amt) || amt <= 0) return zz.flash(msg, "Enter the amount", false);
+      save.disabled = true;
+      try {
+        await zz.appendRow(LOG, "Date", [d.value, cat, zz.plain(amt), acc.value, note || "💶 arrived"]);
+        if (exp) { exp.got = d.value; await saveExpected(); }
+        await rerender();
+      } catch (e) { save.disabled = false; zz.flash(msg, "⚠️ " + e.message, false); }
+    } }, "✓ Save");
+    host.append(h("div", { class: "zz-arr zz-row", style: "gap:6px;flex-wrap:wrap;margin:4px 0 8px;padding:8px;border:1px dashed var(--background-modifier-border);border-radius:8px" },
+      h("label", {}, "When ", d), h("label", {}, "How much € ", a), h("label", {}, "Into ", acc), save, h("button", { class: "zz-btn", onclick: () => host.querySelector(".zz-arr").remove() }, "Cancel")));
+  };
+  const undo = async e => { try { await removeEntry(e); const x = expected.find(x => String(e.note).includes(expNote(x))); if (x) { x.got = ""; await saveExpected(); } await rerender(); } catch (err) { zz.flash(msg, "⚠️ " + err.message, false); } };
+  const card = h("div", { class: "zz-card" }, h("h4", {}, `💶 Income · ${zz.monthName(mk)}`), h("div", { class: "zz-muted", style: "margin-bottom:6px" }, "When money comes in, press ✓ It arrived and fill in when, how much and which account. ✕ takes it back out."));
+  let planned = 0, got = 0;
+  const row = (title, sub, plan, entries, statusTxt, statusCls, formArgs) => {
+    const w = h("div", { class: "zz-inc", style: "padding:6px 0;border-bottom:1px solid var(--background-modifier-border)" });
+    const btn = formArgs ? h("button", { class: "zz-btn" + (entries.length ? "" : " mod-cta"), onclick: () => arrivedForm(w, formArgs) }, entries.length ? "＋ more" : "✓ It arrived") : null;
+    w.append(h("div", { class: "zz-row", style: "justify-content:space-between;gap:8px;flex-wrap:wrap" },
+      h("div", {}, h("b", {}, title), sub ? h("span", { class: "zz-muted" }, " " + sub) : null, h("div", { class: "zz-muted", style: "font-size:.85em" }, `planned ${zz.eur(plan)}`)),
+      h("div", { class: "zz-row", style: "gap:8px;align-items:center" }, h("span", { class: statusCls }, statusTxt), btn)));
+    for (const e of entries) w.append(h("div", { class: "zz-row", style: "gap:8px;font-size:.9em;margin:2px 0 0 12px" }, h("span", { class: "zz-ok" }, "✅"), h("span", {}, `${zz.eur(e.amount)} on ${fmtD(e.date)} → ${(ACCOUNTS.find(x => key(x.name) === key(e.account || defaultAccount())) || {}).emoji || ""} ${e.account || defaultAccount()}`), h("button", { class: "zz-x", title: "Take it back out", onclick: () => undo(e) }, "✕")));
+    card.append(w);
+  };
+  for (const c of cats.filter(c => c.type === "Income" || c.type === "Support")) {
+    const es = log.filter(e => inMonth(e) && key(e.cat) === key(c.name) && !isExpEntry(e));
+    const rec = es.reduce((a, e) => a + e.amount, 0);
+    if (!c.budget && !rec) continue;
+    planned += c.budget; got += rec;
+    const st = rec >= c.budget && c.budget > 0 ? ["✅ arrived", "zz-ok"] : rec > 0 ? [`🟡 ${zz.eur(c.budget - rec)} missing`, ""] : ["⏳ not yet", "zz-muted"];
+    row(label(c), "", c.budget, es, st[0], st[1], { cat: c.name, amount: Math.max(0, c.budget - rec) || c.budget, account: defaultAccount(), note: "💶 " + c.name });
+  }
+  for (const x of expected) {
+    const es = log.filter(e => isExpEntry(e) && String(e.note).includes(expNote(x)));
+    if (es.length && !es.some(e => e.date.startsWith(mk))) continue;
+    planned += x.amount; got += es.reduce((a, e) => a + e.amount, 0);
+    row("💸 " + x.name, `(expected${x.when ? ", " + x.when : ""})`, x.amount, es, es.length ? "✅ arrived" : "⏳ expected", es.length ? "zz-ok" : "zz-muted", es.length ? null : { cat: x.cat, amount: x.amount, account: x.account, note: expNote(x), exp: x });
+  }
+  card.append(h("div", { class: "zz-row", style: "justify-content:space-between;font-weight:700;margin-top:6px" }, h("span", {}, `Total: ${zz.eur(got)} of ${zz.eur(planned)} arrived`), h("span", { class: got >= planned ? "zz-ok" : "zz-muted" }, got >= planned ? "all in 🎉" : `${zz.eur(planned - got)} still coming`)), msg);
+  // month result
+  const spent = log.filter(e => inMonth(e)).reduce((a, e) => { const c = cats.find(c => key(c.name) === key(e.cat)); return a + (!c || c.type === "Expense" ? e.amount : 0); }, 0);
+  const savedM = log.filter(e => inMonth(e)).reduce((a, e) => { const c = cats.find(c => key(c.name) === key(e.cat)); return a + (c && c.type === "Saving" ? e.amount : 0); }, 0);
+  card.append(h("div", { class: "zz-tiles", style: "margin-top:8px" },
+    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "Arrived so far"), h("div", { class: "zz-v zz-ok" }, zz.eur(got)), h("div", { class: "zz-muted" }, `of ${zz.eur(planned)} planned`)),
+    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "Spent so far"), h("div", { class: "zz-v" }, zz.eur(spent)), h("div", { class: "zz-muted" }, "expenses + ticked payments")),
+    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "Put into savings"), h("div", { class: "zz-v" }, zz.eur(savedM)), h("div", { class: "zz-muted" }, "this month")),
+    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "Left this month"), h("div", { class: "zz-v " + (got - spent - savedM < 0 ? "zz-bad" : "") }, zz.eur(got - spent - savedM)), h("div", { class: "zz-muted" }, "arrived − spent − saved"))));
+  // savings goals
+  const goals = cats.filter(c => c.type === "Saving" && c.goal > 0);
+  if (goals.length) {
+    const g = h("div", { style: "margin-top:10px" }, h("div", { style: "font-weight:700;margin-bottom:4px" }, "🏦 How much I've saved"));
+    let tot = 0;
+    for (const c of goals) {
+      const have = c.start + log.filter(e => key(e.cat) === key(c.name)).reduce((a, e) => a + e.amount, 0); tot += have;
+      const left = Math.max(0, c.goal - have), days = c.deadline ? zz.daysUntil(c.deadline) : null;
+      const months = days !== null && days > 0 ? Math.max(1, Math.ceil(days / 30.4)) : null;
+      g.append(h("div", { style: "margin:6px 0" }, h("div", { class: "zz-row", style: "justify-content:space-between" }, h("span", {}, label(c)), h("span", { class: "zz-muted" }, `${zz.eur(have)} / ${zz.eur(c.goal)}` + (left ? ` · ${zz.eur(left)} to go` + (months ? ` · ≈ ${zz.eur(left / months)}/month until ${fmtD(c.deadline)}` : "") : " · reached ✅"))), zz.bar(Math.min(100, have / c.goal * 100), have >= c.goal ? "var(--color-green,#2e9e5b)" : undefined)));
+    }
+    g.append(h("div", { class: "zz-muted", style: "margin-top:4px" }, `Total saved: ${zz.eur(tot)}`));
+    card.append(g);
+  }
+  r.append(card);
+}
+
+// ---------- 🔁 MONTHLY PAYMENTS CHECKLIST (tick when the bank took it) ----------
+async function payChecklist(r, cats, log, rerender) {
+  const MK = "paychk:" + B, msg = zz.msgEl(MK);
+  const mk = nowMonth();
+  const pays = (await loadPayments()).filter(p => p.active && isFinite(p.amount) && p.amount !== 0 && p.cat && validMonth(p.start) && p.start <= mk);
+  const noteOf = p => RMARK + p.name;
+  const entry = p => log.find(e => e.date.startsWith(mk) && key(String(e.note).replace(SKIP, "")) === key(noteOf(p)));
+  const tick = async (p, on) => {
+    try {
+      if (on) {
+        const t = zz.today(), d = t.startsWith(mk) ? t : dueDate(mk, p.day);
+        await zz.appendRow(LOG, "Date", [d, p.cat, zz.plain(p.amount), p.account || defaultAccount(), noteOf(p)]);
+      } else {
+        const e = entry(p); if (e) await removeEntry(e);
+      }
+      await rerender();
+    } catch (err) { zz.flash(msg, "⚠️ " + err.message, false); }
+  };
+  const done = pays.filter(p => entry(p)), open = pays.filter(p => !entry(p));
+  const sum = l => l.reduce((s, p) => s + p.amount, 0);
+  const card = h("div", { class: "zz-card" }, h("h4", {}, `🔁 Monthly payments · ${zz.monthName(mk)}`));
+  card.append(h("div", { class: "zz-muted", style: "margin-bottom:6px" }, `${done.length}/${pays.length} taken out (${zz.eur(sum(done))}) · still to come: `, h("b", { class: open.length ? "zz-bad" : "zz-ok" }, open.length ? zz.eur(sum(open)) : "nothing 🎉")));
+  for (const p of pays.slice().sort((a, b) => (!!entry(a)) - (!!entry(b)) || a.day - b.day)) {
+    const e = entry(p), cb = h("input", { type: "checkbox" }); cb.checked = !!e;
+    cb.addEventListener("change", () => { cb.disabled = true; tick(p, cb.checked); });
+    card.append(h("div", { class: "zz-todo" + (e ? " done" : "") }, h("label", {}, cb, " ", p.name, h("span", { class: "zz-muted" }, ` · ${p.account || defaultAccount()} · ${dayLabel(p.day)}${e ? " · taken " + zz.toDate(e.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : ""}`)), h("span", { class: "zz-chip" }, zz.eur(p.amount))));
+  }
+  // what the account should show
+  const bal = accountBalances(cats, log);
+  const t = h("table", { class: "zz-table", style: "margin-top:8px" }, h("tr", {}, ["Account", "Now (after ticked ones)", "Still to come", "After all payments"].map((x, i) => h("th", { class: i ? "r" : "" }, x))));
+  for (const a of ACCOUNTS) {
+    const now = bal.get(key(a.name)) || 0, pend = sum(open.filter(p => key(p.account || defaultAccount()) === key(a.name)));
+    if (!pend && !now) continue;
+    t.append(h("tr", {}, h("td", {}, (a.emoji ? a.emoji + " " : "") + a.name), h("td", { class: "r" }, zz.eur(now)), h("td", { class: "r" }, pend ? "−" + zz.eur(pend) : "–"), h("td", { class: "r " + (now - pend < 0 ? "zz-bad" : "") }, h("b", {}, zz.eur(now - pend)))));
+  }
+  card.append(t, h("div", { class: "zz-muted", style: "font-size:.85em" }, "Tick a payment when it's gone from your bank account. If your banking app shows a different number than “Now”, something isn't logged yet."), msg);
+  r.append(card);
+}
+
+// ---------- EXPECTED MONEY (tick when it arrives → logged as income) ----------
+const EXP_H = ["Expected", "Category", "Amount", "Account", "When", "Received"];
+async function expectedView(r, cats, log, rerender) {
+  const MK = "exp:" + B, msg = zz.msgEl(MK);
+  const tb = zz.tableObjects(await zz.read(SETTINGS), "Expected");
+  const rows = (tb ? tb.rows : []).filter(x => String(x.expected || "").trim()).map(x => ({ name: String(x.expected).trim(), cat: String(x.category || "").trim(), amount: zz.num(x.amount), account: String(x.account || "").trim() || defaultAccount(), when: String(x.when || "").trim(), got: String(x.received || "").trim() }));
+  const save = async list => { await zz.writeTable(SETTINGS, "Expected", EXP_H, list.map(x => [x.name.replace(/\|/g, "/"), x.cat, zz.plain(x.amount), x.account, x.when.replace(/\|/g, "/"), x.got])); };
+  const note = x => "💸 expected: " + x.name;
+  const tick = async (x, on) => {
+    try {
+      if (on) {
+        await zz.appendRow(LOG, "Date", [zz.today(), x.cat, zz.plain(x.amount), x.account, note(x)]);
+        x.got = zz.today();
+      } else {
+        const e = log.find(e => String(e.note).includes(note(x))); if (e) await removeEntry(e);
+        x.got = "";
+      }
+      await save(rows); zz.say(msg, MK, on ? `✅ ${zz.eur(x.amount)} logged as income` : "↩️ Taken back out of the log"); await rerender();
+    } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); }
+  };
+  const open = rows.filter(x => !x.got), sumOpen = open.reduce((s, x) => s + (isFinite(x.amount) ? x.amount : 0), 0);
+  const card = h("div", { class: "zz-card" }, h("h4", {}, "💸 Expected money ", open.length ? h("span", { class: "zz-muted", style: "font-weight:400" }, `· ${zz.eur(sumOpen)} still coming`) : null));
+  const incomeCats = cats.filter(c => c.type === "Income" || c.type === "Support");
+  if (!rows.length) card.append(h("div", { class: "zz-muted" }, "Nothing expected right now."));
+  for (const x of rows) {
+    const cb = h("input", { type: "checkbox" }); cb.checked = !!x.got;
+    cb.addEventListener("change", () => { cb.disabled = true; tick(x, cb.checked); });
+    const del = h("button", { class: "zz-x", title: "Remove (only from this list)", onclick: async () => { const i = rows.indexOf(x); rows.splice(i, 1); await save(rows); await rerender(); } }, "✕");
+    card.append(h("div", { class: "zz-todo" + (x.got ? " done" : "") }, h("label", {}, cb, " ", h("b", {}, x.name), " · ", zz.eur(x.amount), h("span", { class: "zz-muted" }, ` · ${x.cat}${x.when ? " · " + x.when : ""}${x.got ? " · received " + zz.toDate(x.got).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : ""}`)), del));
+  }
+  // add form
+  const n = h("input", { type: "text", placeholder: "What? (e.g. Extra from dad)", style: "flex:1;min-width:140px" });
+  const a = h("input", { type: "text", inputmode: "decimal", placeholder: "€", style: "width:80px" });
+  const c = h("select", {}, incomeCats.map(x => h("option", { value: x.name }, label(x))));
+  const w = h("input", { type: "text", placeholder: "When (optional)", style: "width:140px" });
+  const add = h("button", { class: "zz-btn mod-cta", onclick: async () => {
+    const amt = zz.num(a.value); if (!n.value.trim()) return zz.flash(msg, "Give it a name", false); if (!isFinite(amt) || amt <= 0) return zz.flash(msg, "Enter an amount", false);
+    try { if (!tb) await zz.ensureTable(SETTINGS, "Expected", EXP_H, "## 💸 Expected money"); rows.push({ name: n.value.trim(), cat: c.value, amount: amt, account: defaultAccount(), when: w.value.trim(), got: "" }); await save(rows); await rerender(); } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); }
+  } }, "＋ Add");
+  card.append(h("div", { class: "zz-row", style: "margin-top:8px;gap:6px;flex-wrap:wrap" }, n, a, c, w, add, msg));
+  r.append(card);
 }
 
 // ---------- stats ----------
@@ -824,30 +991,62 @@ function monthStats(cats, log, mk) {
   st.left = st.income - st.expSpent - st.saved;
   return st;
 }
-function savingBalance(c, log) { return c.start + log.filter(r => key(r.cat) === key(c.name)).reduce((s, r) => s + r.amount, 0); }
-function monthsBetween(a, b) { const d1 = zz.toDate(a), d2 = zz.toDate(b); if (!d1 || !d2) return null; return (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth()) + (d2.getDate() - d1.getDate()) / 30.44; }
-function accountBalances(cats, log) {
-  const cm = catMap(cats), def = defaultAccount();
-  const bal = new Map(ACCOUNTS.map(a => [key(a.name), a.startBal]));
-  const since = new Map(ACCOUNTS.map(a => [key(a.name), a.since]));
-  const addTo = (acc, d, v) => { const k = key(acc); if (!bal.has(k)) return; if (since.get(k) && d < since.get(k)) return; bal.set(k, bal.get(k) + v); };
-  for (const r of log) {
-    const acc = r.account || def, c = cm.get(key(r.cat));
-    if (isTransfer(r)) { addTo(acc, r.date, r.amount); continue; }
-    if (!c || c.type === "Expense") addTo(acc, r.date, -r.amount);
-    else if (c.type === "Income" || c.type === "Support") addTo(acc, r.date, r.amount);
-    else if (c.type === "Saving") { addTo(acc, r.date, -r.amount); if (c.savedIn) addTo(c.savedIn, r.date, r.amount); }
-  }
-  return bal;
+function savingBalance(c, log) {
+  // a goal saved in an emergency account = everything in all emergency accounts (bank + cash)
+  const acc = c.savedIn && ACCOUNTS.find(a => key(a.name) === key(c.savedIn));
+  if (acc && accKind(acc) === "emergency") return zz.round2(ACCOUNTS.filter(a => accKind(a) === "emergency").reduce((s, a) => s + zz.n0(a.startBal), 0));
+  return c.start + log.filter(r => key(r.cat) === key(c.name)).reduce((s, r) => s + r.amount, 0);
 }
+function monthsBetween(a, b) { const d1 = zz.toDate(a), d2 = zz.toDate(b); if (!d1 || !d2) return null; return (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth()) + (d2.getDate() - d1.getDate()) / 30.44; }
+// balances are STORED: each entry changes the account once (when it's booked), then the number just stays
+function entryDeltas(e, cm) {
+  const acc = e.account || defaultAccount(), c = cm.get(key(e.cat));
+  if (isTransfer(e)) return [[acc, e.amount]];
+  if (!c || c.type === "Expense") return [[acc, -e.amount]];
+  if (c.type === "Income" || c.type === "Support") return [[acc, e.amount]];
+  if (c.type === "Saving") return [[acc, -e.amount]].concat(c.savedIn ? [[c.savedIn, e.amount]] : []);
+  return [];
+}
+async function saveBalances(bal) {
+  await zz.writeTable(SETTINGS, "Account", ACC_H, ACCOUNTS.map(a => [a.name, a.emoji, zz.plain(zz.round2(bal.has(key(a.name)) ? bal.get(key(a.name)) : a.startBal)), zz.today(), a.def ? "yes" : "", a.for || ""]), "## 🏦 Accounts");
+  ACCOUNTS.forEach(a => { if (bal.has(key(a.name))) { a.startBal = zz.round2(bal.get(key(a.name))); a.since = zz.today(); } });
+}
+async function bookPending() {
+  const cats = await loadSettings(), cm = catMap(cats);
+  const tb = zz.tableObjects(await zz.read(LOG), "Date"); if (!tb || tb.keys.indexOf("booked") < 0) return 0;
+  const todo = tb.rows.filter(r => zz.validYmd(r.date) && r.category && isFinite(zz.num(r.amount)) && !String(r.booked || "").trim());
+  if (!todo.length) return 0;
+  const raws = new Set(todo.map(r => r._raw));
+  let marked = [];
+  await zz.write(LOG, text => {
+    const t = zz.tableObjects(text, "Date"); if (!t) return text;
+    const bi = t.keys.indexOf("booked"); const L = text.split("\n");
+    for (const r of t.rows) if (raws.has(r._raw) && !String(r.booked || "").trim()) { const cells = zz.splitRow(L[r._line]); while (cells.length <= bi) cells.push(""); cells[bi] = "✓"; L[r._line] = zz.makeRow(cells); marked.push(r); }
+    return L.join("\n");
+  });
+  if (!marked.length) return 0;
+  const bal = new Map(ACCOUNTS.map(a => [key(a.name), a.startBal]));
+  for (const r of marked) for (const [acc, v] of entryDeltas({ cat: r.category.trim(), amount: zz.num(r.amount), account: (r.account || "").trim() }, cm)) { const k = key(acc); if (bal.has(k)) bal.set(k, bal.get(k) + v); }
+  await saveBalances(bal);
+  return marked.length;
+}
+async function unbook(e, cats) {
+  if (!e || !e.booked) return;
+  const cm = catMap(cats || await loadSettings()), bal = new Map(ACCOUNTS.map(a => [key(a.name), a.startBal]));
+  for (const [acc, v] of entryDeltas(e, cm)) { const k = key(acc); if (bal.has(k)) bal.set(k, bal.get(k) - v); }
+  await saveBalances(bal);
+}
+async function removeEntry(e) { await unbook(e); return await zz.deleteRow(LOG, e.line, e.raw); }
+function accountBalances(cats, log) { return new Map(ACCOUNTS.map(a => [key(a.name), a.startBal])); }
 async function rewriteEntry(e, fn) {
+  await unbook(e);
   await zz.write(LOG, text => {
     const tb = zz.tableObjects(text, "Date"); if (!tb) return text;
     const lines = text.split("\n");
     const i = lines[e.line] === e.raw ? e.line : lines.lastIndexOf(e.raw);
     if (i < 0) return text;
     const cells = zz.splitRow(lines[i]); const idx = n => tb.keys.indexOf(n);
-    fn(cells, idx); lines[i] = zz.makeRow(cells);
+    fn(cells, idx); if (idx("booked") >= 0) cells[idx("booked")] = ""; lines[i] = zz.makeRow(cells);
     return lines.join("\n");
   });
 }
@@ -935,7 +1134,7 @@ function sync() {
     try {
       await migrate(LOG, "Date", LOG_H); await migrate(PAY, "Name", PAY_H); await migrate(SETTINGS, "Category", CAT_H);
       await loadSettings();
-      await applyRecurring(); const cs = await loadSettings(), lg = await loadLog(); await syncHistory(cs, lg); await syncMonthLogs(cs, lg);
+      await applyRecurring(); await bookPending(); const cs = await loadSettings(), lg = await loadLog(); await syncHistory(cs, lg); await syncMonthLogs(cs, lg);
     } catch (e) { console.warn("LIFE OS sync:", e); }
     finally { setTimeout(() => { L[B] = null; }, 0); }
   })();
@@ -953,7 +1152,7 @@ function addForm(r, cats, log, opts = {}) {
     sel.append(h("optgroup", { label: TYPE_LABEL[t] }, list.map(c => h("option", { value: c.name }, label(c)))));
   }
   const payList = cats.filter(c => planned(c) && isPayGroup(c.group));
-  if (payList.length) sel.append(h("optgroup", { label: "🔁 Monthly payments (logged automatically)" }, payList.map(c => h("option", { value: c.name }, label(c)))));
+  if (payList.length) sel.append(h("optgroup", { label: "🔁 Monthly payments (tick them in the 🔁 checklist)" }, payList.map(c => h("option", { value: c.name }, label(c)))));
   const rest = cats.filter(c => !planned(c));
   if (rest.length) sel.append(h("optgroup", { label: "Not in my budget" }, rest.map(c => h("option", { value: c.name }, label(c)))));
   if (ACCOUNTS.length > 1) sel.append(h("optgroup", { label: "Move money" }, h("option", { value: "__transfer__" }, "↔ Transfer between accounts")));
@@ -990,8 +1189,8 @@ function addForm(r, cats, log, opts = {}) {
   const last = manual.length ? manual[manual.length - 1] : null;
   const pair = last && isTransfer(last) ? manual.slice(0, -1).reverse().find(e => isTransfer(e) && e.date === last.date && zz.round2(e.amount) === zz.round2(-last.amount)) : null;
   const undo = last ? zz.confirmBtn(`↶ Undo last (${last.date} · ${pair ? "↔ Transfer" : last.cat} · ${zz.eur(pair ? Math.abs(last.amount) : last.amount)})`, async () => {
-    const ok = await zz.deleteRow(LOG, last.line, last.raw);
-    if (ok && pair) await zz.deleteRow(LOG, pair.line, pair.raw);
+    const ok = await removeEntry(last);
+    if (ok && pair) await removeEntry(pair);
     zz.say(msg, MK, ok ? "↶ Removed last entry" : "Couldn't find that entry", ok);
     if (opts.after) await opts.after();
   }, "zz-btn") : null;
@@ -1008,9 +1207,11 @@ function accountsView(r, cats, log) {
   if (!ACCOUNTS.length) { card.append(h("div", { class: "zz-muted" }, "No accounts yet. Add them in ", zz.link("Budget Settings", SETTINGS), ".")); return r.append(card); }
   const bal = accountBalances(cats, log);
   const total = ACCOUNTS.reduce((s, a) => s + bal.get(key(a.name)), 0);
-  card.append(h("div", { class: "zz-tiles" }, ACCOUNTS.map(a => { const v = bal.get(key(a.name)); return h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, accLabel(a) + (a.def ? " · default" : "")), h("div", { class: "zz-v " + (v < 0 ? "zz-bad" : "") }, zz.eur(v)), h("div", { class: "zz-muted" }, a.since ? `since ${a.since}` : "")); }),
-    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "Total"), h("div", { class: "zz-v" }, zz.eur(total)), h("div", { class: "zz-muted" }, `${ACCOUNTS.length} accounts`))));
-  if (ACCOUNTS.some(a => !a.startBal)) card.append(h("div", { class: "zz-warn" }, "⏳ Some accounts have no starting balance yet: set it in ", zz.link("Budget Settings", SETTINGS), "."));
+  const spend = ACCOUNTS.filter(a => accKind(a) === "spend").reduce((s, a) => s + bal.get(key(a.name)), 0);
+  const kept = total - spend;
+  card.append(h("div", { class: "zz-tiles" }, ACCOUNTS.map(a => { const v = bal.get(key(a.name)), note = accNote(a); return h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, accLabel(a) + (a.def ? " · default" : "")), h("div", { class: "zz-v " + (v < 0 ? "zz-bad" : "") }, zz.eur(v)), h("div", { class: "zz-muted" }, note || (a.since ? `since ${a.since}` : ""))); }),
+    h("div", { class: "zz-tile" }, h("div", { class: "zz-muted" }, "💶 To spend now"), h("div", { class: "zz-v " + (spend < 0 ? "zz-bad" : "zz-ok") }, zz.eur(spend)), h("div", { class: "zz-muted" }, kept ? `+ ${zz.eur(kept)} put aside · total ${zz.eur(total)}` : `${ACCOUNTS.length} accounts`))));
+  if (ACCOUNTS.some(a => a.noBal)) card.append(h("div", { class: "zz-warn" }, "⏳ Some accounts have no balance yet: set it in ", zz.link("Budget Settings", SETTINGS), "."));
   r.append(card);
 }
 
@@ -1087,7 +1288,7 @@ function monthView(r, cats, log, mk, rerender, compact = false) {
       amt.addEventListener("keydown", ev => { if (ev.key === "Enter") saveAmt(); }); amt.addEventListener("change", saveAmt);
       const del = isRec(e)
         ? (e.note.endsWith(SKIP) ? h("span", { class: "zz-muted" }, "skipped") : zz.confirmBtn("✕", async () => { await rewriteEntry(e, (cells, idx) => { cells[idx("amount")] = "0"; cells[idx("note")] = e.note + SKIP; }); await rerender(mk); }))
-        : zz.confirmBtn("✕", async () => { await zz.deleteRow(LOG, e.line, e.raw); await rerender(mk); });
+        : zz.confirmBtn("✕", async () => { await removeEntry(e); await rerender(mk); });
       if (isRec(e)) del.title = "Automatic monthly payment: ✕ sets it to 0 for this month (skipped)";
       et.append(h("tr", {}, h("td", {}, e.date), h("td", {}, c ? label(c) : (isTransfer(e) ? "↔ Transfer" : e.cat)), h("td", { class: "r" }, amt, " €"), ACCOUNTS.length ? h("td", { class: "zz-muted" }, e.account || defaultAccount()) : null, h("td", { class: "zz-muted" }, e.note), h("td", {}, del)));
     });
@@ -1181,10 +1382,13 @@ function accountsManage(r, cats, log, rerender) {
       const nowIn = h("input", { type: "text", inputmode: "decimal", value: row.now !== "" ? row.now : curTxt, placeholder: "€", style: "width:100px;font-weight:600" });
       nowIn.oninput = () => row.now = nowIn.value;
       const since = h("input", { type: "date", value: row.since || "" }), def = h("input", { type: "radio", name: "zz-defacc", checked: row.def });
+      const nextM = zz.addMonths(zz.today().slice(0, 7), 1), curFor = String(row.for || "").trim();
+      const use = h("select", {}, h("option", { value: "" }, "💶 Spending"), h("option", { value: "emergency" }, "🛟 Emergency fund"), h("option", { value: nextM }, "📅 Next month (" + zz.monthName(nextM) + ")"), /^\d{4}-\d{2}$/.test(curFor) && curFor !== nextM ? h("option", { value: curFor }, "📅 " + zz.monthName(curFor)) : null);
+      use.value = curFor && !/^\d{4}-\d{2}$/.test(curFor) ? "emergency" : curFor; use.onchange = () => row.for = use.value;
       emo.oninput = () => row.emoji = emo.value; name.oninput = () => row.name = name.value; bal.oninput = () => row.startBal = bal.value; since.onchange = () => row.since = since.value;
       def.onchange = () => rows.forEach(x => x.def = x === row);
       const n = used.get(key(row.orig)) || 0;
-      tbody.append(h("tr", {}, h("td", {}, emo), h("td", {}, name), h("td", {}, nowIn), h("td", { style: "text-align:center" }, def), h("td", { class: "zz-muted" }, n ? n + " entries" : ""), h("td", {}, zz.confirmBtn("✕", () => { row.deleted = true; draw(); }))));
+      tbody.append(h("tr", {}, h("td", {}, emo), h("td", {}, name), h("td", {}, nowIn), h("td", {}, use), h("td", { style: "text-align:center" }, def), h("td", { class: "zz-muted" }, n ? n + " entries" : ""), h("td", {}, zz.confirmBtn("✕", () => { row.deleted = true; draw(); }))));
     });
   }
   draw();
@@ -1210,7 +1414,7 @@ function accountsManage(r, cats, log, rerender) {
     if (live.length && !live.some(x => x.def)) live[0].def = true;
     const renames = new Map(live.filter(x => x.orig && key(x.orig) !== key(x.name)).map(x => [key(x.orig), String(x.name).trim()]));
     try {
-      await zz.writeTable(SETTINGS, "Account", ACC_H, live.map(x => [String(x.name).trim(), x.emoji, zz.n0(x.startBal), x.since || "", x.def ? "yes" : ""]), "## 🏦 Accounts");
+      await zz.writeTable(SETTINGS, "Account", ACC_H, live.map(x => [String(x.name).trim(), x.emoji, zz.n0(x.startBal), x.since || "", x.def ? "yes" : "", x.for || ""]), "## 🏦 Accounts");
       if (renames.size) {
         const ren = async (path, first, col) => { if (!zz.getFile(path)) return; await zz.write(path, text => { const tb = zz.tableObjects(text, first); if (!tb) return text; const i = tb.keys.indexOf(col); if (i < 0) return text; for (const row of tb.t.rows) { const nn = renames.get(key(row.cells[i])); if (nn) { row.cells[i] = nn; tb.t.lines[row.line] = zz.makeRow(row.cells); } } return tb.t.lines.join("\n"); }); };
         await ren(LOG, "Date", "account"); await ren(PAY, "Name", "account"); await ren(SETTINGS, "Category", "saved in");
@@ -1219,9 +1423,9 @@ function accountsManage(r, cats, log, rerender) {
     } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); }
   };
   r.append(h("div", { class: "zz-card" }, h("h4", {}, "🏦 My accounts"),
-    h("table", { class: "zz-table" }, h("tr", {}, ["", "Account", "💰 I have right now", "Default", "", ""].map(x => h("th", {}, x))), tbody),
+    h("table", { class: "zz-table" }, h("tr", {}, ["", "Account", "💰 I have right now", "Used for", "Default", "", ""].map(x => h("th", {}, x))), tbody),
     h("div", { class: "zz-row" }, h("button", { class: "zz-btn", onclick: () => { rows.push({ name: "", emoji: "", startBal: "", since: zz.today(), def: false, orig: "", deleted: false }); draw(); } }, "＋ New account"), h("button", { class: "zz-btn mod-cta", onclick: save }, "💾 Save"), msg),
-    h("div", { class: "zz-muted" }, "Type what's really in each account right now → 💾 Save. That's the number you'll see everywhere, and every entry you add after that changes it. Default = pre-selected in Quick add.")));
+    h("div", { class: "zz-muted" }, "Type what's really in each account right now → 💾 Save. That's the number you'll see everywhere, and every entry you add after that changes it. Default = pre-selected in Quick add. Used for: 🛟 emergency fund and 📅 next-month money are kept apart from what you can spend now; next-month money counts as spendable once that month starts.")));
 }
 
 // ---------- PAYMENTS EDITOR ----------
@@ -1265,7 +1469,7 @@ async function paymentsView(r, cats, log, rerender) {
     }
     try {
       await zz.writeTable(PAY, "Name", PAY_H, live.map(x => [String(x.name).trim(), x.cat, zz.plain(zz.num(x.amount)), x.account || defaultAccount(), dayLabel(parseInt(x.day)), String(x.start).trim(), x.active ? "yes" : "no", String(x.what || "").replace(/\|/g, "/").trim()]));
-      zz.say(msg, MK, "✅ Saved. Due payments are added to the log automatically"); await rerender();
+      zz.say(msg, MK, "✅ Saved. Tick each payment in the 🔁 checklist when it leaves your account"); await rerender();
     } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); }
   };
   const sum = t => rows.filter(x => !x.deleted && x.active && cm.get(key(x.cat)) && cm.get(key(x.cat)).type === t).reduce((s, x) => s + zz.n0(x.amount), 0);
@@ -1401,6 +1605,78 @@ async function shoppingView(r) {
   r.append(card);
 }
 
+// ---------- 🛒 GROCERY LIST (plan at home, tick in the supermarket) ----------
+const GROC = zz.fix(B + "Money/Grocery List.md");
+const GROC_H = ["Item", "Qty", "Section", "Got"], USUAL_H = ["Usual", "Section", "Times"];
+const GSECTIONS = ["🥦 Fruit & veg", "🥖 Bread & bakery", "🧀 Dairy & eggs", "🥩 Meat & fish", "🍝 Pasta, rice & cans", "🥣 Breakfast & snacks", "🧂 Spices & sauces", "🧊 Frozen", "🥤 Drinks", "🧴 Household & care", "📦 Other"];
+const GUESS = [[/apfel|äpfel|banane|tomat|gurke|salat|zwiebel|knoblauch|paprika|karotte|kartoffel|zitrone|obst|gemüse|avocado|beere|apple|banana|onion|potato|lemon|fruit|veg|spinat|brokkoli/i, 0], [/brot|semmel|gebäck|toast|bread|bun|wrap/i, 1], [/milch|joghurt|käse|topfen|butter|ei(er)?\b|eggs?|cheese|milk|yog|sahne|obers|skyr|quark/i, 2], [/fleisch|huhn|hähnchen|chicken|rind|beef|faschiert|wurst|schinken|lachs|fisch|thunfisch|fish|salmon|ham|turkey|pute/i, 3], [/nudel|pasta|reis|rice|dose|bohnen|linsen|mehl|zucker|haferflocken|oats|flour|sugar|beans/i, 4], [/müsli|cereal|chips|schoko|riegel|nuts|nüsse|snack|kekse|cookie/i, 5], [/salz|pfeffer|öl|oil|essig|ketchup|senf|sauce|soße|gewürz|spice|mayo/i, 6], [/tiefkühl|frozen|pizza|eis\b|ice/i, 7], [/wasser|saft|juice|cola|bier|beer|wein|wine|kaffee|coffee|tee|tea|drink|energy/i, 8], [/klopapier|toilet|spülmittel|tabs|waschmittel|seife|shampoo|zahnpasta|deo|müllsack|küchenrolle|soap|detergent/i, 9]];
+const guessSection = n => { for (const [re, i] of GUESS) if (re.test(n)) return GSECTIONS[i]; return GSECTIONS[GSECTIONS.length - 1]; };
+async function groceryView(r) {
+  if (!zz.getFile(GROC)) await zz.createFile(GROC, "---\ntitle: Grocery List\ntags: [money, groceries]\n---\n\n# 🛒 Grocery List\n← [[Money]]\n\n```dataviewjs\nconst P = dv.current().file.path, H = app.vault.getFiles().map(f => f.path).filter(p => p.endsWith(\"Scripts/home.js\")).map(p => p.slice(0, -15)).sort((a, b) => b.length - a.length), B = H.find(b => P.startsWith(b)) ?? H[0] ?? \"\";\nawait dv.view(B + \"Scripts/finance\", {base: B, mode: \"grocery\"});\n```\n\n## The list (the page reads this)\n" + [zz.makeRow(GROC_H), "|---|---|---|---|"].join("\n") + "\n\n## Usuals (filled automatically)\n" + [zz.makeRow(USUAL_H), "|---|---|---|"].join("\n") + "\n");
+  const rerender = async () => { r.innerHTML = ""; await groceryView(r); };
+  const MK = "groc:" + B, msg = zz.msgEl(MK);
+  const text = await zz.read(GROC);
+  const lt = zz.tableObjects(text, "Item"), ut = zz.tableObjects(text, "Usual");
+  const items = (lt ? lt.rows : []).filter(x => String(x.item || "").trim()).map(x => ({ name: String(x.item).trim(), qty: String(x.qty || "").trim(), sec: String(x.section || "").trim() || guessSection(x.item), got: !!String(x.got || "").trim() }));
+  const usuals = (ut ? ut.rows : []).filter(x => String(x.usual || "").trim()).map(x => ({ name: String(x.usual).trim(), sec: String(x.section || "").trim(), times: zz.n0(x.times) }));
+  const saveList = async () => zz.writeTable(GROC, "Item", GROC_H, items.map(x => [x.name.replace(/\|/g, "/"), x.qty.replace(/\|/g, "/"), x.sec, x.got ? "✓" : ""]), "## The list (the page reads this)");
+  const saveUsuals = async () => zz.writeTable(GROC, "Usual", USUAL_H, usuals.sort((a, b) => b.times - a.times).slice(0, 60).map(x => [x.name.replace(/\|/g, "/"), x.sec, x.times]), "## Usuals (filled automatically)");
+  const addItem = async (name, qty, sec) => {
+    name = name.trim(); if (!name) return;
+    const ex = items.find(x => key(x.name) === key(name));
+    if (ex) { ex.got = false; if (qty) ex.qty = qty; }
+    else items.push({ name, qty: qty || "", sec: sec || (usuals.find(u => key(u.name) === key(name)) || {}).sec || guessSection(name), got: false });
+    const u = usuals.find(u => key(u.name) === key(name)); if (u) u.times++; else usuals.push({ name, sec: sec || guessSection(name), times: 1 });
+    await saveList(); await saveUsuals(); await rerender();
+  };
+  const left = items.filter(x => !x.got), done = items.filter(x => x.got);
+  const card = h("div", { class: "zz-card" }, h("div", { class: "zz-row", style: "justify-content:space-between;align-items:center" }, h("h4", { style: "margin:0" }, `🛒 Grocery list`), h("span", { class: "zz-muted" }, items.length ? `${done.length}/${items.length} in the cart` : "")));
+  // add row
+  const n = h("input", { type: "text", placeholder: "Add item (e.g. Milch)", style: "flex:1;min-width:150px;font-size:1.05em" });
+  const q = h("input", { type: "text", placeholder: "How many", style: "width:90px" });
+  const secSel = h("select", {}, h("option", { value: "" }, "Section: auto"), GSECTIONS.map(s => h("option", { value: s }, s)));
+  const go = () => { const v = n.value; n.value = ""; addItem(v, q.value.trim(), secSel.value); };
+  n.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  card.append(h("div", { class: "zz-row", style: "gap:6px;flex-wrap:wrap;margin:8px 0" }, n, q, secSel, h("button", { class: "zz-btn mod-cta", onclick: go }, "＋ Add")));
+  // usuals quick-add
+  const quick = usuals.filter(u => !items.some(x => key(x.name) === key(u.name) && !x.got)).sort((a, b) => b.times - a.times).slice(0, 14);
+  if (quick.length) card.append(h("div", { style: "margin-bottom:8px" }, h("div", { class: "zz-muted", style: "font-size:.85em;margin-bottom:4px" }, "My usuals (tap to add):"), h("div", { class: "zz-row", style: "gap:6px;flex-wrap:wrap" }, quick.map(u => h("button", { class: "zz-btn", style: "border-radius:999px", onclick: () => addItem(u.name, "", u.sec) }, "＋ " + u.name)))));
+  // list by section, in supermarket order
+  if (!items.length) card.append(h("div", { class: "zz-muted" }, "The list is empty. Add what you need before you go."));
+  const order = s => { const i = GSECTIONS.indexOf(s); return i < 0 ? 99 : i; };
+  const secs = [...new Set(items.map(x => x.sec))].sort((a, b) => order(a) - order(b));
+  for (const sname of secs) {
+    const its = items.filter(x => x.sec === sname).sort((a, b) => a.got - b.got);
+    card.append(h("div", { class: "zz-agenda-day" }, sname));
+    for (const x of its) {
+      const cb = h("input", { type: "checkbox", style: "width:22px;height:22px;flex:none" }); cb.checked = x.got;
+      cb.addEventListener("change", async () => { x.got = cb.checked; await saveList(); await rerender(); });
+      const del = h("button", { class: "zz-x", title: "Remove", onclick: async () => { items.splice(items.indexOf(x), 1); await saveList(); await rerender(); } }, "✕");
+      card.append(h("label", { class: "zz-todo" + (x.got ? " done" : ""), style: "align-items:center;font-size:1.1em;padding:6px 0;cursor:pointer" }, cb, h("span", { style: "flex:1" + (x.got ? ";text-decoration:line-through;opacity:.5" : "") }, x.name, x.qty ? h("span", { class: "zz-muted" }, " · " + x.qty) : null), del));
+    }
+  }
+  // done shopping → log what you paid
+  if (done.length) {
+    const amt = h("input", { type: "text", inputmode: "decimal", placeholder: "What I paid €", style: "width:130px" });
+    const acc = h("select", {}, ACCOUNTS.map(a => h("option", { value: a.name, selected: a.def }, (a.emoji ? a.emoji + " " : "") + a.name)));
+    const finish = h("button", { class: "zz-btn mod-cta", onclick: async () => {
+      const v = amt.value.trim() ? zz.num(amt.value) : NaN;
+      if (amt.value.trim() && (!isFinite(v) || v <= 0)) return zz.flash(msg, "Enter the amount", false);
+      try {
+        if (isFinite(v)) await zz.appendRow(LOG, "Date", [zz.today(), "Groceries", zz.plain(v), acc.value, "🛒 " + done.map(x => x.name).join(", ").slice(0, 80)]);
+        for (const x of done) items.splice(items.indexOf(x), 1);
+        await saveList(); zz.say(msg, MK, isFinite(v) ? `✅ ${zz.eur(v)} logged as groceries` : "✅ List cleared"); await rerender();
+      } catch (e) { zz.flash(msg, "⚠️ " + e.message, false); }
+    } }, "✅ Done shopping");
+    card.append(h("div", { style: "margin-top:12px;padding:10px;border:1px dashed var(--background-modifier-border);border-radius:10px" },
+      h("div", { style: "font-weight:700;margin-bottom:6px" }, "Done shopping?"),
+      h("div", { class: "zz-row", style: "gap:6px;flex-wrap:wrap;align-items:center" }, amt, acc, finish),
+      h("div", { class: "zz-muted", style: "font-size:.85em;margin-top:4px" }, "Takes the ticked items off the list and (if you enter an amount) logs it as Groceries from that account. Items you didn't get stay for next time.")));
+  }
+  card.append(msg);
+  r.append(card);
+}
+
 // ---------- FOOD WEEK ----------
 function foodWeek(r, cats, log) {
   const names = (input.categories || ["Groceries"]).map(key);
@@ -1478,7 +1754,7 @@ function networthView(r, cats, log) {
 function milestonesView(r, cats, log) {
   const st = monthStats(cats, log, zz.today().slice(0, 7)), earned = st.earned;
   const mp = dv.page(MONEY) || {};
-  const goals = [].concat(mp.income_milestones || ["Summer 2027: 2000", "End 2027: 5000", "End of BBE (2029): 10000", "Age 25: 25000", "Age 30: 50000"]).map(s => { const m = /^(.*):\s*([\d.,]+)\s*$/.exec(String(s)); return m ? [m[1].trim(), zz.num(m[2])] : null; }).filter(Boolean);
+  const goals = [].concat(mp.income_milestones || ["Summer 2027: 2000", "End 2027: 5000", "End of degree (2029): 10000", "Age 25: 25000", "Age 30: 50000"]).map(s => { const m = /^(.*):\s*([\d.,]+)\s*$/.exec(String(s)); return m ? [m[1].trim(), zz.num(m[2])] : null; }).filter(Boolean);
   r.append(h("div", { class: "zz-card" }, h("h4", {}, `🚀 Earned income: ${zz.eur0(earned)}/month`),
     h("table", { class: "zz-table" }, goals.map(([l, v]) => h("tr", {}, h("td", {}, l), h("td", { class: "r" }, zz.eur0(v)), h("td", { style: "width:40%" }, zz.bar(earned / v * 100, earned >= v ? GREEN : undefined)), h("td", { class: "r" }, Math.min(100, Math.round(earned / v * 100)) + "%")))),
     h("div", { class: "zz-muted" }, "Only Income-type categories count (money you earn). Edit the milestones in the Money note's properties (income_milestones).")));
@@ -1533,6 +1809,7 @@ async function render(mk) {
   R.innerHTML = "";
   try {
     if (MODE === "shopping") return await shoppingView(R);
+    if (MODE === "grocery") { await loadSettings(); return await groceryView(R); }
     if (!input.noSync) await sync();
     const cats = await loadSettings();
     const log = await loadLog();
@@ -1546,6 +1823,9 @@ async function render(mk) {
     else if (MODE === "manage") manageView(R, cats, log, re);
     else if (MODE === "accounts-manage") accountsManage(R, cats, log, re);
     else if (MODE === "payments") await paymentsView(R, cats, log, re);
+    else if (MODE === "expected") await expectedView(R, cats, log, re);
+    else if (MODE === "paycheck") await payChecklist(R, cats, log, re);
+    else if (MODE === "income") await incomeView(R, cats, log, re);
     else if (MODE === "history") historyView(R, cats, log);
     else if (MODE === "months") monthsView(R, cats, log);
     else if (MODE === "savings") savingsView(R, cats, log, re);

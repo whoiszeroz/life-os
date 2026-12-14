@@ -4,8 +4,8 @@ tags: [social, dashboard]
 handle: mychannel
 youtube_status: active
 x_status: active
-instagram_status: later
-tiktok_status: later
+instagram_status: active
+tiktok_status: active
 yt_subscribers: 87
 yt_views: 2140
 x_followers: 34
@@ -18,6 +18,8 @@ goal_videos: 26
 
 # 📱 Social Media: My Channel
 ← [[Home]] · 🎬 [[Production Guide]] · 💡 [[Content Ideas]] · 🐦 [[X Posts]] · 🎒 [[Filming Gear]]
+
+**Platforms:** 📺 [[YouTube]] (long videos in `YouTube/Content`) · 📸 [[Instagram]] + 🎵 [[TikTok]] (own shorts in `TikTok + Instagram`)
 
 > Documenting what I learn and build, one video a week.
 
@@ -56,17 +58,17 @@ await dv.view(B + "Scripts/social", {base: B, mode: "growth"});
 ## 🗺 Platform plan
 | Platform | Status | What goes there |
 |---|---|---|
-| 📺 YouTube | ✅ now | **1 long video (16:9) every Wednesday.** No Shorts. |
+| 📺 [[YouTube]] | ✅ now | **1 long video (16:9) every Wednesday.** No Shorts. |
 | 🐦 X / Twitter | ✅ now | **3 posts per week**: progress, numbers, lessons, behind the scenes → [[X Posts]] |
-| 📸 Instagram | later | Start after 10 YouTube videos |
-| 🎵 TikTok | later | Start after 10 YouTube videos |
+| 📸 [[Instagram]] | later | Start after 10 YouTube videos |
+| 🎵 [[TikTok]] | later | Start after 10 YouTube videos |
 
 *To start Instagram or TikTok: change `instagram_status` / `tiktok_status` to `active` in the properties at the top.*
 
 ---
 
 ## ✅ To-dos
-- [ ] Design a new thumbnail style #social
+- [ ] Design a new thumbnail style #social #home
 
 ---
 

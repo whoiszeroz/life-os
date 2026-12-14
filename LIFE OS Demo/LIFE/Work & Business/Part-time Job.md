@@ -60,3 +60,5 @@ await dv.view(B + "Scripts/business", {base: B, mode: "ff-manage"});
 ### 📒 Weekly summary
 | Summary week | Done | Still open |
 |---|---|---|
+| 2026-11-16 |  | Send hours to the manager · Write the social media post for the weekend · Count the stock on Friday |
+| 2026-10-26 | Send hours to the manager · Update the weekly schedule · Order new cups |  |

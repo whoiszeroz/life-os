@@ -254,7 +254,7 @@ const zz = (() => {
     for (const f of APP.vault.getMarkdownFiles()) {
       if (base && !f.path.startsWith(base)) continue;
       const rel = f.path.slice(base.length);
-      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md") continue;
+      if (/^(Templates|Scripts)\//.test(rel) || rel === "CLAUDE.md" || /\/\d+\. Semester\//.test(rel)) continue; // finished semesters: no ⏳ counts
       const n = openCount(await APP.vault.cachedRead(f));
       if (n) out.set(f.path, n);
     }
@@ -505,7 +505,7 @@ const zz = (() => {
   function fcState(B) { return !fcPlugin() ? "none" : fcApi(B) ? "on" : "off"; }
   async function fcConnect(B) {
     const pl = fcPlugin(); if (!pl) throw new Error("Install and enable Full Calendar Remastered first.");
-    const tok = await pl.api.requestAccess("zero-z-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
+    const tok = await pl.api.requestAccess("life-os-vault", "Show your Apple Calendar in the vault's Calendar page and on Home, and let the vault's ＋ Add event form save events to it.", ["events:read", "events:write", "providers:read"]);
     if (!tok) return false;
     window.__zzFCtok = tok;
     await frontmatter(fix((B || "") + "Calendar.md"), fm => { fm.fullcalendar_token = tok; });
@@ -640,7 +640,7 @@ const zz = (() => {
       if (!examInTable && c.exam_date && toDate(c.exam_date)) add(ymd(toDate(c.exam_date)), { icon: "📝", text: "Exam: " + name, link: c.file.path, kind: "exam", done: c.status === "passed" });
     }
     // content
-    for (const v of dv.pages(`"${B}Social Media/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
+    for (const v of dv.pages(`"${B}Social Media/YouTube/Content"`)) if (v.publish_date && toDate(v.publish_date)) add(ymd(toDate(v.publish_date)), { icon: v.stage === "published" ? "✅" : "🎬", text: v.title || v.file.name, link: v.file.path, kind: "content", done: v.stage === "published" });
     // monthly payments
     if (!opts.noPayments) {
       const tb = tableObjects(await read(fix(B + "Money/Monthly Payments.md")), "Name");
@@ -659,12 +659,12 @@ const zz = (() => {
     if (wt) for (const r of wt.rows) if (validYmd(r.date) && !seen.has(r.date + r.session)) { seen.add(r.date + r.session); add(r.date.trim(), { icon: "🏋️", text: r.session || "Workout", link: fix(B + "Body/Workouts.md"), kind: "workout", done: true }); }
     const gt = tableObjects(await read(fix(B + "Body/Golf.md")), ["Date", "Course"]);
     if (gt) for (const r of gt.rows) if (validYmd(r.date)) add(r.date.trim(), { icon: "⛳", text: `Golf ${r.score || ""}${r.course ? " · " + r.course : ""}`, link: fix(B + "Body/Golf.md"), kind: "golf", done: true });
-    const ft = tableObjects(await read(fix(B + "Business/Part-time Job.md")), ["Date", "Start"]);
-    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Business/Part-time Job.md"), kind: "shift" });
+    const ft = tableObjects(await read(fix(B + "Work & Business/Part-time Job.md")), ["Date", "Start"]);
+    if (ft) for (const r of ft.rows) if (validYmd(r.date)) add(r.date.trim(), { time: timeStr(r.start), icon: "🕹", text: `Part-time Job ${r.hours ? r.hours + " h" : ""}`, link: fix(B + "Work & Business/Part-time Job.md"), kind: "shift" });
     // Apple Calendar (Full Calendar Remastered, if connected)
     if (!opts.noApple) { try { for (const it of fcItems(B, from, to)) if (it.date >= from && it.date <= to) items.push(it); } catch (e) { console.warn("LIFE OS Apple Calendar:", e); } }
     // deadlines
-    const biz = dv.page(fix(B + "Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Business/Business.md"), kind: "deadline" });
+    const biz = dv.page(fix(B + "Work & Business/Business")); if (biz && biz.decision_deadline && !biz.chosen_option) add(ymd(toDate(biz.decision_deadline)), { icon: "💼", text: "Business decision", link: fix(B + "Work & Business/Business.md"), kind: "deadline" });
     const golf = dv.page(fix(B + "Body/Golf")); if (golf && golf.deadline) add(ymd(toDate(golf.deadline)), { icon: "⛳", text: "Handicap < 10 deadline", link: fix(B + "Body/Golf.md"), kind: "deadline" });
     for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) for (const [d, n] of Object.entries(holidaysAT(y))) add(d, { icon: "🇦🇹", text: n, kind: "holiday" });
     const order = { holiday: 0, exam: 1, event: 2, apple: 2, class: 3, shift: 4, deadline: 5, content: 6, task: 7, payment: 8, workout: 9, golf: 10 };
@@ -674,12 +674,12 @@ const zz = (() => {
 })();
 // ===== end shared helpers =====
 
-// ===== SELF-IMPROVEMENT: dv.view(base+"Scripts/self", {base, mode}) =====
+// ===== GROWTH: dv.view(base+"Scripts/self", {base, mode}) =====
 // modes: habits · habits-today · habits-stats · habits-manage · scorecard
 const { h } = zz;
 const B = (input && input.base) || "";
 const MODE = (input && input.mode) || "habits";
-const HABITS = zz.fix(B + "Self-Improvement/Habits.md");
+const HABITS = zz.fix(B + "Growth/Habits.md");
 const HLOG = HABITS; // the habit log table lives at the bottom of the Habits note
 const HLOG_T = ["Date", "Habit"];
 const key = s => String(s || "").trim().toLowerCase();
@@ -810,8 +810,9 @@ async function scorecard(r) {
   const ects = passed.reduce((s, c) => s + zz.n0(c.ects), 0);
   const avg = ects ? passed.reduce((s, c) => s + zz.n0(c.ects) * zz.n0(c.grade), 0) / ects : null;
   const uni = pg("Uni/Uni") || {};
-  const goalAvg = zz.n0(uni.goal_average) || 2.5;
-  add("🎓", "Uni", zz.fix(B + "Uni/Uni.md"), `Average ≤ ${goalAvg}`, avg ? avg.toFixed(2) : "no grades yet", avg ? Math.min(100, goalAvg / avg * 100) : 0, avg ? (avg <= goalAvg ? "on target" : "above target") : "waiting for first grade", avg ? avg <= goalAvg : null);
+  const goalAvg = zz.n0(uni.goal_average) || 1.9;
+  // Austrian grades: 1 = best, 4 = worst pass → bar is full at the goal, empty at 4
+  add("🎓", "Uni", zz.fix(B + "Uni/Uni.md"), `Average → ${goalAvg.toFixed(1)} (1 best, 4 worst)`, avg ? avg.toFixed(2) : "no grades yet", avg ? Math.max(0, Math.min(100, (4 - avg) / (4 - goalAvg) * 100)) : 0, avg ? (avg <= goalAvg ? "goal reached ✅" : `${(avg - goalAvg).toFixed(2)} to go down`) : "waiting for first grade", avg ? avg <= goalAvg : null);
   add("🎓", "Uni", zz.fix(B + "Uni/Uni.md"), "ECTS toward 180", `${ects}`, ects / 180 * 100, `${Math.round(ects / 180 * 100)}% of the degree`, null);
   // Internships
   const itT = zz.tableObjects(await zz.read(zz.fix(B + "Uni/Internship Tracker.md")), "Company");
@@ -820,9 +821,9 @@ async function scorecard(r) {
   const goalApps = zz.n0(uni.goal_applications) || 15;
   add("🧑‍💼", "Internship", zz.fix(B + "Uni/Internship Tracker.md"), `${goalApps} applications by summer 2027`, `${sent} sent`, sent / goalApps * 100, it.some(x => /offer/i.test(x.status || "")) ? "🎉 offer!" : `${goalApps - sent} to go`, sent >= goalApps);
   // Business
-  const biz = pg("Business/Business") || {};
-  if (biz.chosen_option) add("💼", "Business", zz.fix(B + "Business/Business.md"), "Choose ONE business", String(biz.chosen_option), 100, "decided ✅", true);
-  else { const n = zz.daysUntil(biz.decision_deadline); add("💼", "Business", zz.fix(B + "Business/Business.md"), "Choose ONE business", "not decided", 0, n === null ? "" : n >= 0 ? `${n} days left` : `${-n} days late`, n !== null && n < 0 ? false : null); }
+  const biz = pg("Work & Business/Business") || {};
+  if (biz.chosen_option) add("💼", "Business", zz.fix(B + "Work & Business/Business.md"), "Choose ONE business", String(biz.chosen_option), 100, "decided ✅", true);
+  else { const n = zz.daysUntil(biz.decision_deadline); add("💼", "Business", zz.fix(B + "Work & Business/Business.md"), "Choose ONE business", "not decided", 0, n === null ? "" : n >= 0 ? `${n} days left` : `${-n} days late`, n !== null && n < 0 ? false : null); }
   // Money: earned income this month (logged Income rows, else planned)
   const catT = zz.tableObjects(await zz.read(zz.fix(B + "Money/Budget Settings.md")), "Category");
   const cats = catT ? catT.rows.filter(x => x.category).map(x => ({ name: x.category, type: (x.type || "").trim().toLowerCase(), budget: zz.n0(x["budget / month"]), goal: zz.n0(x.goal), start: zz.n0(x["already saved"]) })) : [];
@@ -830,7 +831,7 @@ async function scorecard(r) {
   const log = logT ? logT.rows.map(x => ({ date: (x.date || "").trim(), cat: key(x.category), amount: zz.num(x.amount) })).filter(x => zz.validYmd(x.date) && isFinite(x.amount)) : [];
   const mk = zz.today().slice(0, 7);
   const earned = cats.filter(c => c.type === "income").reduce((s, c) => { const got = log.filter(x => x.cat === key(c.name) && x.date.startsWith(mk)).reduce((a, x) => a + x.amount, 0); return s + (got !== 0 ? got : c.budget); }, 0);
-  add("💶", "Money", zz.fix(B + "Money/Money.md"), "€800/month earned by summer 2027", zz.eur0(earned), earned / 2000 * 100, `${Math.round(earned / 2000 * 100)}%`, earned >= 2000);
+  add("💶", "Money", zz.fix(B + "Money/Money.md"), "€2.000/month earned by summer 2027", zz.eur0(earned), earned / 2000 * 100, `${Math.round(earned / 2000 * 100)}%`, earned >= 2000);
   const saves = cats.filter(c => c.type === "saving" && c.goal > 0);
   if (saves.length) {
     const bal = c => c.start + log.filter(x => x.cat === key(c.name)).reduce((a, x) => a + x.amount, 0);
@@ -854,7 +855,7 @@ async function scorecard(r) {
   const soc = pg("Social Media/Social Media") || {};
   const subs = zz.n0(soc.yt_subscribers), gs = zz.n0(soc.goal_yt_subscribers) || 1000;
   add("📺", "YouTube", zz.fix(B + "Social Media/Social Media.md"), `${gs} subscribers`, String(subs), subs / gs * 100, `${Math.round(subs / gs * 100)}%`, subs >= gs);
-  const content = dv.pages(`"${B}Social Media/Content"`).where(p => p.stage).array();
+  const content = dv.pages(`"${B}Social Media/YouTube/Content"`).where(p => p.stage).array();
   const pub = content.filter(p => p.stage === "published").length, gv = zz.n0(soc.goal_videos) || 26;
   add("🎬", "Content", zz.fix(B + "Social Media/Social Media.md"), `${gv} videos published`, String(pub), pub / gv * 100, `${content.length - pub} in the pipeline`, pub >= gv);
   // Habits
@@ -871,7 +872,7 @@ async function scorecard(r) {
 }
 
 // ---------- WEEKLY REVIEWS (one saved note per week) ----------
-const REVIEWS = zz.fix(B + "Self-Improvement/Reviews");
+const REVIEWS = zz.fix(B + "Growth/Reviews");
 function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y = t.getUTCFullYear(); return { y, w: Math.ceil(((t - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7) }; }
 async function reviewsView(r) {
   const { y, w } = isoWeek(new Date()), ws = zz.weekStart(), we = new Date(ws); we.setDate(we.getDate() + 6);
@@ -882,7 +883,7 @@ async function reviewsView(r) {
   const start = async () => {
     try {
       if (!zz.getFile(path)) {
-        const src = (await zz.read(zz.fix(B + "Self-Improvement/Weekly Review.md"))) || "";
+        const src = (await zz.read(zz.fix(B + "Growth/Weekly Review.md"))) || "";
         const i = src.indexOf("## 2."), body = i >= 0 ? src.slice(i) : "## Update\n\n## Score the week\n\n## Next week\n";
         await zz.createFile(path, `---\ntags: [review]\nweek: "${y}-W${zz.pad(w)}"\nfrom: ${zz.ymd(ws)}\nto: ${zz.ymd(we)}\n---\n\n# 🔁 Week ${w}: ${fmt(ws)} – ${fmt(we)} ${y}\n← [[Weekly Review]]\n\n${body}`);
       }
@@ -892,7 +893,7 @@ async function reviewsView(r) {
   const has = list.some(f => f.path === path);
   r.append(h("div", { class: "zz-card" }, h("h4", {}, "📚 My weekly reviews"),
     h("div", { class: "zz-row" }, h("button", { class: "zz-btn mod-cta", onclick: start }, has ? `📝 Open this week's review (week ${w})` : `＋ Start this week's review (week ${w})`), msg),
-    list.length ? h("div", {}, list.map(f => h("div", {}, zz.link((f.basename || f.name).replace(/\.md$/, ""), f.path)))) : h("div", { class: "zz-muted" }, "No reviews saved yet. Each Sunday, press the button: it makes a note for that week, so all your weeks are kept in Self-Improvement/Reviews.")));
+    list.length ? h("div", {}, list.map(f => h("div", {}, zz.link((f.basename || f.name).replace(/\.md$/, ""), f.path)))) : h("div", { class: "zz-muted" }, "No reviews saved yet. Each Sunday, press the button: it makes a note for that week, so all your weeks are kept in Growth/Reviews.")));
 }
 
 // ---------- RUN ----------

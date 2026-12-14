@@ -1,10 +1,10 @@
 ---
 title: Vision & Identity
-tags: [self-improvement, vision]
+tags: [growth, vision]
 ---
 
 # 🧭 Vision & Identity
-← [[Self-Improvement]]
+← [[Growth]]
 
 > [!quote] North Star
 > Build a calm, healthy, interesting life, and finish what I start.

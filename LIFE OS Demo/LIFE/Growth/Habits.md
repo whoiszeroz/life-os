@@ -1,10 +1,10 @@
 ---
 title: Habits
-tags: [self-improvement, habits]
+tags: [growth, habits]
 ---
 
 # ✅ Habits
-← [[Self-Improvement]]
+← [[Growth]]
 
 ```dataviewjs
 const P = dv.current().file.path, H = app.vault.getFiles().map(f => f.path).filter(p => p.endsWith("Scripts/home.js")).map(p => p.slice(0, -15)).sort((a, b) => b.length - a.length), B = H.find(b => P.startsWith(b)) ?? H[0] ?? "";
@@ -111,3 +111,12 @@ await dv.view(B + "Scripts/self", {base: B, mode: "habits-manage"});
 | 2026-11-02 | Read 20 min |
 | 2026-11-02 | 10k steps |
 | 2026-11-02 | Plan tomorrow |
+| 2026-11-16 | Make bed |
+| 2026-11-16 | Drink 2 L water |
+| 2026-11-16 | Read 20 min |
+| 2026-11-16 | 10k steps |
+| 2026-11-16 | Plan tomorrow |
+| 2026-11-17 | No phone after 23:00 |
+| 2026-11-17 | Plan tomorrow |
+| 2026-11-17 | Read 20 min |
+| 2026-11-17 | Drink 2 L water |

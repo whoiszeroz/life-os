@@ -28,11 +28,11 @@ LIFE/
 ├── Calendar.md  +  Calendar/Events/
 ├── 00 Start Here.md        ← setup guide & rules
 ├── CLAUDE.md               ← rules for AI assistants working in the vault
-├── Self-Improvement/
+├── Growth/
 ├── Body/
 ├── Money/
 ├── UNI/<Course>/{Notes, Documents}
-├── BUSINESS/{Research, Inbox}
+├── Work & Business/{Research, Inbox}
 ├── Social Media/Content/
 ├── Templates/
 └── Scripts/                ← the dashboard engine (JS, hidden in sidebar)
@@ -47,7 +47,7 @@ LIFE/
 | [Dataview](https://github.com/blacksmithgu/obsidian-dataview) | powers every dashboard & form | **Enable JavaScript Queries** = on |
 | [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) | tick to-dos inside notes (adds the done date) | – |
 | [Homepage](https://github.com/mirnovov/obsidian-homepage) | opens `Home` on start | homepage = `Home` |
-| Claudian *(optional)* | Claude inside Obsidian | see `BUSINESS/Claude.md` |
+| Claudian *(optional)* | Claude inside Obsidian | see `Work & Business/Claude.md` |
 
 ## 🚀 Getting started
 
@@ -65,7 +65,7 @@ LIFE/
 
 ## 🤖 Works with Claude
 
-`CLAUDE.md` tells an AI assistant how the vault is built and which data formats to keep. Drop receipts, PDFs or screenshots into `BUSINESS/Inbox/` and say **"process my inbox"**. Claude files each item into the right note and moves the original to `Done/`.
+`CLAUDE.md` tells an AI assistant how the vault is built and which data formats to keep. Drop receipts, PDFs or screenshots into `Work & Business/Inbox/` and say **"process my inbox"**. Claude files each item into the right note and moves the original to `Done/`.
 
 ## 📏 Keep it working
 
@@ -78,4 +78,4 @@ LIFE/
 
 ---
 
-Made by **ZERO-Z** · If this helps you, leave a ⭐
+If this helps you, leave a ⭐
