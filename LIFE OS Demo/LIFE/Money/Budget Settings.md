@@ -56,7 +56,9 @@ await dv.view(B + "Scripts/finance", {base: B, mode: "accounts-manage"});
 | Tech | 💻 | Expense | 🎉 Life & fun | #d98a1c | 30 |  |  |  |  |
 | Other | 📦 | Expense | 📦 Other | #888888 | 30 |  |  |  |  |
 
-| Account | Emoji | Starting balance | Since | Default |
-|---|---|---|---|---|
-| Bank | 🏦 | 1200 | 2026-10-01 | yes |
-| Cash | 💵 | 80 | 2026-10-01 |  |
+| Account | Emoji | Balance | Updated | Default | For |
+|---|---|---|---|---|---|
+| Bank | 🏦 | 842.50 | 2026-12-01 | yes |  |
+| Cash | 💵 | 80 | 2026-12-01 |  |  |
+| Cash for next month | 📅 | 200 | 2026-12-01 |  | 2027-01 |
+| Emergency fund | 🛟 | 1000 | 2026-12-01 |  | emergency |
